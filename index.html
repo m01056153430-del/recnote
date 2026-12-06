@@ -585,8 +585,9 @@ async function transcribeLocal(blob, offsetSec, s, onMsg){
     onMsg(`${fmtT(start / SR)} / ${fmtT(N / SR)}`);
     if (Math.sqrt(e / (part.length / 8)) > 0.004){   // 무음 구간은 건너뜀(없는 말을 지어내는 것 방지)
       const r = await sttCall({type:'run', audio:part, language:lang}, [part.buffer]);
-      const t = r.text.replace(/\s+/g, ' ').trim();
-      if (t) lines.push(`[${fmtT(offsetSec + start / SR)}] ${t}`);
+      // 같은 말이 기계적으로 되풀이되는 오인식(잡음·음악 구간)을 한 번으로 줄임
+      const t = r.text.replace(/\s+/g, ' ').replace(/(.{2,60}?)(?:\s*\1){2,}/g, '$1').trim();
+      if (t && !/^[\[(][^\])]*[\])]$/.test(t)) lines.push(`[${fmtT(offsetSec + start / SR)}] ${t}`);
     }
     start = end;
   }
