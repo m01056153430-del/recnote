@@ -143,10 +143,10 @@ nav button.on{background:var(--brand);color:var(--on-brand)}
 <section id="tab-rec">
   <div class="stage" id="stage">
     <p class="status" id="recStatus" aria-live="polite">휴대폰에서 전사한 글을 올려 주세요</p>
-    <input type="file" id="file" class="vh" accept=".txt,.md,.srt,.vtt,text/plain,audio/*,video/mp4,.mp3,.m4a,.wav,.aac,.ogg,.flac,.amr,.3gp,.mp4,.webm">
+    <input type="file" id="file" class="vh">
     <label class="pickbtn" for="file" aria-label="전사 글 파일 고르기"><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg></label>
     <p class="fname" id="fileName">전사 글 파일 고르기</p>
-    <p class="cap" id="fileCap">txt 파일, 또는 아래에 글 붙여넣기</p>
+    <p class="cap" id="fileCap">txt, 한글(hwp·hwpx), PDF, 워드 파일</p>
     <div class="bar hide" id="bar"><i id="prog"></i></div>
     <button class="btn hide" id="importBtn">정리 시작</button>
   </div>
@@ -405,10 +405,152 @@ window.addEventListener('beforeunload', e => { if (importing || busy){ e.prevent
 const IDLE_MSG = '휴대폰에서 전사한 글을 올려 주세요';
 function resetStage(){
   $('#file').value = ''; $('#stage').classList.remove('has');
-  $('#fileName').textContent = '전사 글 파일 고르기'; $('#fileCap').textContent = 'txt 파일, 또는 아래에 글 붙여넣기'; $('#pasteText').value = '';
+  $('#fileName').textContent = '전사 글 파일 고르기'; $('#fileCap').textContent = 'txt, 한글(hwp·hwpx), PDF, 워드 파일'; $('#pasteText').value = '';
   $('#bar').classList.add('hide'); $('#prog').style.width = '0'; $('#importBtn').classList.add('hide'); $('#importBtn').disabled = false;
 }
-const isTextFile = f => /\.(txt|md|srt|vtt)$/i.test(f.name) || /^text\//.test(f.type);
+/* ════════ 전사 글 파일 읽기: txt, 한글(hwp·hwpx), PDF, 워드(docx) ════════ */
+const LIB = {
+  cfb:  'https://cdn.jsdelivr.net/npm/cfb@1.2.2/dist/cfb.min.js',
+  pako: 'https://cdn.jsdelivr.net/npm/pako@2.1.0/dist/pako.min.js',
+  pdf:  'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/'
+};
+const scriptLoads = {};
+function loadScript(url){
+  return scriptLoads[url] || (scriptLoads[url] = new Promise((res, rej) => {
+    const el = document.createElement('script'); el.src = url; el.onload = res;
+    el.onerror = () => { delete scriptLoads[url]; rej(new Error('파일을 읽는 데 필요한 모듈을 불러오지 못했습니다. 인터넷 연결을 확인하세요.')); };
+    document.head.appendChild(el);
+  }));
+}
+const fileKind = f => { const m = /\.([a-z0-9]+)$/i.exec(f.name || ''); const e = m ? m[1].toLowerCase() : '';
+  if (['txt','md','srt','vtt','text','log'].includes(e) || (!e && /^text\//.test(f.type))) return 'txt';
+  if (['hwp','hwpx','pdf','docx'].includes(e)) return e;
+  if (f.type === 'application/pdf') return 'pdf';
+  if (/^text\//.test(f.type)) return 'txt';
+  return /^(audio|video)\//.test(f.type) || ['m4a','mp3','wav','aac','ogg','flac','amr','3gp','mp4','webm','wma'].includes(e) ? 'audio' : 'unknown'; };
+const KIND_NAME = {txt:'글 파일', hwp:'한글 파일', hwpx:'한글 파일', pdf:'PDF 파일', docx:'워드 파일'};
+
+function decodeText(buf){                       // UTF-8이 아니면 예전 한글 인코딩(EUC-KR)으로 읽음
+  const u8 = new Uint8Array(buf);
+  if (u8[0] === 0xFF && u8[1] === 0xFE) return new TextDecoder('utf-16le').decode(u8);
+  if (u8[0] === 0xFE && u8[1] === 0xFF) return new TextDecoder('utf-16be').decode(u8);
+  try { return new TextDecoder('utf-8', {fatal:true}).decode(u8); }
+  catch(e){ try { return new TextDecoder('euc-kr').decode(u8); } catch(e2){ return new TextDecoder('utf-8').decode(u8); } }
+}
+const xmlKids = (el, name) => { const out = []; (function walk(n){ for (const c of n.children){ if (c.localName === name) out.push(c); else walk(c); } })(el); return out; };
+function paraTexts(root, pName, tName, extra){   // 문단 단위로 글을 모음(표 안 문단은 따로)
+  const out = [];
+  (function walk(node){
+    for (const c of node.children){
+      if (c.localName === pName){
+        let s = '';
+        (function inner(n){
+          for (const k of n.children){
+            if (k.localName === pName){ continue; }
+            if (k.localName === tName) s += k.textContent;
+            else if (extra && extra[k.localName] != null) s += extra[k.localName];
+            else inner(k);
+          }
+        })(c);
+        if (s.trim()) out.push(s);
+        (function nested(n){ for (const k of n.children){ if (k.localName === pName) walk({children:[k]}); else nested(k); } })(c);
+      } else walk(c);
+    }
+  })(root);
+  return out;
+}
+async function textFromHwpx(buf){
+  const zip = await JSZip.loadAsync(buf);
+  const names = Object.keys(zip.files).filter(n => /(^|\/)section\d+\.xml$/i.test(n)).sort((a, b) => parseInt(a.match(/(\d+)\.xml$/)[1]) - parseInt(b.match(/(\d+)\.xml$/)[1]));
+  if (!names.length) throw new Error('한글(hwpx) 문서 내용을 찾지 못했습니다.');
+  const out = [];
+  for (const n of names){
+    const doc = new DOMParser().parseFromString(await zip.file(n).async('string'), 'application/xml');
+    out.push(...paraTexts(doc.documentElement, 'p', 't', {lineBreak:'\n', tab:'\t'}));
+  }
+  return out.join('\n');
+}
+async function textFromDocx(buf){
+  const zip = await JSZip.loadAsync(buf), f = zip.file('word/document.xml');
+  if (!f) throw new Error('워드(docx) 문서 내용을 찾지 못했습니다.');
+  const doc = new DOMParser().parseFromString(await f.async('string'), 'application/xml');
+  return paraTexts(doc.documentElement, 'p', 't', {br:'\n', tab:'\t'}).join('\n');
+}
+async function textFromHwp(buf){
+  await Promise.all([loadScript(LIB.cfb), loadScript(LIB.pako)]);
+  let cf; try { cf = CFB.read(new Uint8Array(buf), {type:'array'}); } catch(e){ throw new Error('한글(hwp) 파일 형식이 아니거나 손상된 파일입니다.'); }
+  const streams = {};
+  cf.FullPaths.forEach((p, i) => { streams[p.replace(/^[^/]*\//, '').replace(/\/$/, '')] = cf.FileIndex[i]; });
+  const head = streams['FileHeader'] && streams['FileHeader'].content;
+  if (!head || String.fromCharCode(...Array.from(head).slice(0, 17)) !== 'HWP Document File') throw new Error('한글(hwp) 5.0 이상 문서만 읽을 수 있습니다.');
+  const flags = head[36];
+  if (flags & 2) throw new Error('암호가 걸린 한글 파일은 읽을 수 없습니다. 암호를 풀고 다시 저장해 주세요.');
+  if (flags & 4) throw new Error('배포용 한글 문서는 읽을 수 없습니다. 일반 문서로 저장하거나 글을 복사해 붙여넣어 주세요.');
+  const out = [];
+  for (let i = 0; streams['BodyText/Section' + i]; i++){
+    let d = new Uint8Array(streams['BodyText/Section' + i].content);
+    if (flags & 1) d = pako.inflateRaw(d);
+    const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
+    let p = 0;
+    while (p + 4 <= d.length){
+      const h = dv.getUint32(p, true); p += 4;
+      const tag = h & 0x3FF; let size = h >>> 20;
+      if (size === 0xFFF){ size = dv.getUint32(p, true); p += 4; }
+      if (tag === 67){                              // 문단 글자(HWPTAG_PARA_TEXT)
+        let s = '';
+        for (let q = p; q + 1 < p + size && q + 1 < d.length; q += 2){
+          const c = dv.getUint16(q, true);
+          if (c >= 32) s += String.fromCharCode(c);
+          else if (c === 10) s += '\n';
+          else if (c === 13 || c === 0 || (c >= 25 && c <= 29)) { /* 문단 끝·예약 */ }
+          else if (c === 24) s += '-';
+          else if (c === 30 || c === 31) s += ' ';
+          else { if (c === 9) s += '\t'; q += 14; }  // 표·그림·각주 같은 조판 부호는 8글자 자리를 차지함
+        }
+        if (s.trim()) out.push(s);
+      }
+      p += size;
+    }
+  }
+  return out.join('\n');
+}
+async function textFromPdf(buf){
+  let pdfjs;
+  try { pdfjs = await import(LIB.pdf + 'build/pdf.min.mjs'); } catch(e){ throw new Error('PDF를 읽는 데 필요한 모듈을 불러오지 못했습니다. 인터넷 연결을 확인하세요.'); }
+  pdfjs.GlobalWorkerOptions.workerSrc = LIB.pdf + 'build/pdf.worker.min.mjs';
+  let doc;
+  try { doc = await pdfjs.getDocument({data:new Uint8Array(buf), cMapUrl: LIB.pdf + 'cmaps/', cMapPacked:true, standardFontDataUrl: LIB.pdf + 'standard_fonts/'}).promise; }
+  catch(e){ throw new Error(/password/i.test(String(e && e.name) + String(e && e.message)) ? '암호가 걸린 PDF는 읽을 수 없습니다.' : 'PDF 파일을 열지 못했습니다. ' + (e && e.message || '')); }
+  const pages = [];
+  for (let i = 1; i <= doc.numPages; i++){
+    setStatus(`PDF에서 글 꺼내는 중 ${i}/${doc.numPages}쪽`);
+    const tc = await (await doc.getPage(i)).getTextContent();
+    const lines = []; let line = '', lastY = null;
+    for (const it of tc.items){
+      if (typeof it.str !== 'string') continue;
+      const y = it.transform ? it.transform[5] : lastY;
+      if (lastY !== null && Math.abs(y - lastY) > 2 && line){ lines.push(line); line = ''; }
+      line += it.str; lastY = y;
+      if (it.hasEOL){ lines.push(line); line = ''; }
+    }
+    if (line) lines.push(line);
+    pages.push(lines.map(l => l.replace(/\s+$/, '')).filter(l => l.trim()).join('\n'));
+  }
+  return pages.join('\n');
+}
+async function extractText(file){
+  const kind = fileKind(file), buf = await file.arrayBuffer();
+  const u8 = new Uint8Array(buf.slice(0, 8));
+  const isZip = u8[0] === 0x50 && u8[1] === 0x4B, isOle = u8[0] === 0xD0 && u8[1] === 0xCF, isPdf = u8[0] === 0x25 && u8[1] === 0x50 && u8[2] === 0x44 && u8[3] === 0x46;
+  let text;
+  if (isPdf) text = await textFromPdf(buf);
+  else if (isOle) text = await textFromHwp(buf);
+  else if (isZip) text = kind === 'docx' ? await textFromDocx(buf) : await textFromHwpx(buf).catch(e => kind === 'hwpx' ? Promise.reject(e) : textFromDocx(buf));
+  else text = decodeText(buf);
+  text = String(text || '').replace(/\u0000/g, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (text.length < 30) throw new Error(isPdf ? '이 PDF에서 글자를 찾지 못했습니다. 종이를 스캔한 PDF는 글이 그림으로 들어 있어 읽을 수 없습니다.' : '파일에서 읽을 수 있는 글이 거의 없습니다.');
+  return text;
+}
 function splitText(text, max){
   const parts = []; let cur = '';
   for (const line of text.replace(/\r\n?/g, '\n').split('\n')){
@@ -992,7 +1134,8 @@ async function init(){
     const f = $('#file').files[0]; if (!f) return;
     $('#stage').classList.add('has'); $('#pasteText').value = '';
     $('#fileName').textContent = f.name;
-    $('#fileCap').textContent = isTextFile(f) ? '전사 글 파일' : (f.size / 1048576).toFixed(1) + 'MB 녹음 파일, 이 휴대폰에서 받아씁니다';
+    const k = fileKind(f);
+    $('#fileCap').textContent = KIND_NAME[k] ? '전사 ' + KIND_NAME[k] : k === 'audio' ? (f.size / 1048576).toFixed(1) + 'MB 녹음 파일, 이 휴대폰에서 받아씁니다' : '알 수 없는 형식이지만 글 파일로 읽어 봅니다';
     $('#importBtn').classList.remove('hide');
   };
   $('#pasteText').oninput = () => {
@@ -1001,11 +1144,18 @@ async function init(){
     if ($('#file').files[0]) return;
     $('#stage').classList.toggle('has', n >= 30); $('#importBtn').classList.toggle('hide', n < 30);
     $('#fileName').textContent = n ? `붙여넣은 글 ${n.toLocaleString()}자` : '전사 글 파일 고르기';
-    $('#fileCap').textContent = n ? (n < 30 ? '글이 너무 짧습니다' : '정리 시작을 누르세요') : 'txt 파일, 또는 아래에 글 붙여넣기';
+    $('#fileCap').textContent = n ? (n < 30 ? '글이 너무 짧습니다' : '정리 시작을 누르세요') : 'txt, 한글(hwp·hwpx), PDF, 워드 파일';
   };
   $('#importBtn').onclick = async () => {
     const f = $('#file').files[0], t = $('#pasteText').value.trim();
-    if (f) return isTextFile(f) ? importText(await f.text(), f.name) : importFile(f);
+    if (f){
+      if (fileKind(f) === 'audio') return importFile(f);
+      if (importing) return;
+      $('#importBtn').disabled = true; setStatus('파일에서 글 꺼내는 중…');
+      let text; try { text = await extractText(f); } catch(e){ console.error(e); setStatus(IDLE_MSG); $('#importBtn').disabled = false; return alert(String(e && e.message || e)); }
+      $('#importBtn').disabled = false; setStatus(IDLE_MSG);
+      return importText(text, f.name);
+    }
     if (t) return importText(t, '');
     alert('전사한 글 파일을 고르거나 글을 붙여넣어 주세요.');
   };
