@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#E9EDF1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0C141D" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="녹음정리">
+<title>녹음정리</title>
+<link rel="manifest" href='data:application/manifest+json,{"name":"녹음정리","short_name":"녹음정리","display":"standalone","background_color":"%23E9EDF1","theme_color":"%230B3C49","start_url":"."}'>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<style>
+:root{
+  --bg:#E9EDF1; --surface:#FFFFFF; --ink:#101B2A; --sub:#5A6778; --line:#D3DAE2; --field:#F5F7F9;
+  --brand:#0B3C49; --on-brand:#FFFFFF; --stage:#0B3C49; --stage-2:#125C6E;
+  --rec:#E0393E; --ok:#13805A; --warn-bg:#FFF3D1; --warn-ink:#6B4A00;
+  --pad:clamp(14px,4.4vw,24px); --gap:clamp(10px,3vw,16px); --r-lg:clamp(18px,5vw,26px); --r-md:14px;
+  --nav-h:64px;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0C141D; --surface:#15202C; --ink:#EAF0F6; --sub:#93A1B2; --line:#283646; --field:#0F1924;
+  --brand:#6CC9DB; --on-brand:#06222A; --stage:#0E3340; --stage-2:#145363;
+  --rec:#FF5A5F; --ok:#4CC38A; --warn-bg:#3A2E0C; --warn-ink:#F3D98B;
+}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--ink)}
+body{font-family:"Pretendard Variable",Pretendard,-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;
+  font-size:clamp(15px,3.9vw,17px);line-height:1.55;letter-spacing:-.01em;word-break:keep-all;overflow-wrap:anywhere}
+.shell{width:min(100%,38rem);margin:0 auto;min-height:100dvh;display:flex;flex-direction:column;
+  padding:calc(env(safe-area-inset-top) + 14px) calc(env(safe-area-inset-right) + var(--pad)) calc(env(safe-area-inset-bottom) + var(--nav-h) + 26px) calc(env(safe-area-inset-left) + var(--pad))}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:var(--gap)}
+header h1{margin:0;font-size:clamp(1.35rem,6vw,1.75rem);font-weight:800;letter-spacing:-.04em}
+header p{margin:0;font-size:.8rem;color:var(--sub);text-align:right}
+main{flex:1;display:flex;flex-direction:column}
+section{display:flex;flex-direction:column;gap:var(--gap);flex:1}
+.hide{display:none!important}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+:focus-visible{outline:3px solid color-mix(in srgb,var(--brand) 55%,transparent);outline-offset:2px}
+
+/* 올리기 무대: 이 앱의 얼굴 */
+.stage{flex:1;min-height:min(56dvh,21rem);border-radius:var(--r-lg);color:#fff;
+  background:radial-gradient(120% 90% at 50% 108%,var(--stage-2),var(--stage) 62%);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(12px,3.2dvh,22px);
+  padding:clamp(18px,5vw,30px) var(--pad);text-align:center;overflow:hidden}
+.status{margin:0;font-size:.92rem;font-weight:600;opacity:.8;min-height:1.5em}
+.pickbtn{--d:clamp(104px,min(34vw,20dvh),148px);width:var(--d);height:var(--d);border-radius:50%;border:2px dashed rgba(255,255,255,.6);
+  display:grid;place-items:center;cursor:pointer;transition:transform .12s,background .15s}
+.pickbtn:active{transform:scale(.95)}
+.pickbtn svg{width:42%;height:42%;fill:none;stroke:#fff;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.stage.has .pickbtn{border-style:solid;border-color:#fff;background:rgba(255,255,255,.12)}
+input.vh:focus-visible + .pickbtn{outline:3px solid #fff;outline-offset:4px}
+.fname{margin:0;font-size:clamp(1.05rem,4.6vw,1.3rem);font-weight:700;letter-spacing:-.02em;max-width:100%;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cap{margin:0;font-size:.85rem;opacity:.75}
+.bar{width:min(100%,18rem);height:6px;border-radius:3px;background:rgba(255,255,255,.2);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:#fff;border-radius:3px;transition:width .2s}
+.stage .btn{background:#fff;color:#0B3C49;border-color:#fff;width:min(100%,18rem);min-height:54px;font-size:1.05rem}
+@media (prefers-reduced-motion:reduce){.pickbtn,.bar i{transition:none}}
+/* 공통 */
+.card{background:var(--surface);border-radius:var(--r-md);padding:clamp(14px,4vw,20px)}
+.card h2{margin:0 0 4px;font-size:1.02rem;font-weight:750;letter-spacing:-.02em}
+.card>p.hint:first-of-type{margin-top:0}
+label.f{display:block;font-size:.83rem;font-weight:600;color:var(--sub);margin:14px 0 6px}
+input[type=text],input[type=password],input[type=url],select,textarea{width:100%;min-height:48px;padding:12px 14px;border:1.5px solid transparent;border-radius:12px;font:inherit;font-size:max(16px,1em);color:var(--ink);background:var(--field)}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);background:var(--surface)}
+textarea{min-height:84px;resize:vertical}
+.opt{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:48px;font-weight:600}
+.opt small{display:block;font-weight:400;color:var(--sub);font-size:.82rem}
+input[type=checkbox]{appearance:none;-webkit-appearance:none;flex:none;width:50px;height:30px;border-radius:15px;background:var(--line);position:relative;margin:0;transition:background .15s}
+input[type=checkbox]::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .15s}
+input[type=checkbox]:checked{background:var(--ok)}
+input[type=checkbox]:checked::after{transform:translateX(20px)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:48px;padding:0 18px;border-radius:999px;border:1.5px solid var(--line);background:transparent;color:var(--ink);font:inherit;font-weight:650;text-decoration:none}
+.btn.pri{background:var(--brand);border-color:var(--brand);color:var(--on-brand)}
+.btn.sm{min-height:40px;padding:0 14px;font-size:.88rem}
+.btn.danger{color:var(--rec);border-color:color-mix(in srgb,var(--rec) 40%,transparent)}
+.btn.wide{width:100%}
+.btn:disabled{opacity:.45}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.hint{font-size:.83rem;color:var(--sub);margin:8px 0 0}
+.warn{background:var(--warn-bg);color:var(--warn-ink);border-radius:12px;padding:12px 14px;font-size:.88rem}
+details.card summary{list-style:none;display:flex;justify-content:space-between;align-items:center;gap:10px;font-weight:700;cursor:pointer;min-height:28px}
+details.card summary::-webkit-details-marker{display:none}
+details.card summary::after{content:"";width:9px;height:9px;border-right:2px solid var(--sub);border-bottom:2px solid var(--sub);transform:rotate(45deg);margin:0 4px 4px 0;transition:transform .15s}
+details.card[open] summary::after{transform:rotate(-135deg);margin-bottom:-4px}
+details.card summary small{display:block;font-weight:400;color:var(--sub);font-size:.82rem}
+
+/* 녹음 목록 */
+#sessions{display:flex;flex-direction:column;gap:var(--gap)}
+.empty{text-align:center;color:var(--sub);padding:18dvh 12px 0}
+.empty strong{display:block;color:var(--ink);font-size:1.1rem;margin-bottom:4px}
+.sess{background:var(--surface);border-radius:var(--r-md);padding:clamp(14px,4vw,20px)}
+.sess b{font-size:1.08rem;font-weight:750;letter-spacing:-.02em}
+.sess small{display:block;color:var(--sub);font-size:.83rem;margin:2px 0 12px}
+.tag{display:inline-block;font-size:.72rem;font-weight:700;padding:2px 9px;border-radius:999px;background:color-mix(in srgb,var(--ink) 9%,transparent);color:var(--sub);margin-left:8px;vertical-align:.15em}
+.tag.ok{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
+.steps{list-style:none;margin:12px 0 0;padding:0;font-size:.88rem;display:grid;gap:2px}
+.steps:empty{display:none}
+.steps li{color:var(--sub)}
+.steps li.doing{color:var(--ink);font-weight:700}
+.steps li.done{color:var(--ok)}
+.steps li.fail{color:var(--rec);font-weight:600}
+.sum{background:var(--field);border-radius:12px;padding:14px;margin-top:12px;font-size:.92rem;white-space:pre-wrap;max-height:42dvh;overflow:auto}
+
+/* 아래 탭 */
+nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 10px);width:min(calc(100% - 2*var(--pad)),22rem);height:var(--nav-h);
+  display:grid;grid-template-columns:repeat(3,1fr);background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border:1px solid var(--line);border-radius:999px;padding:5px;box-shadow:0 8px 28px rgba(16,27,42,.18);z-index:5}
+nav button{border:0;background:transparent;color:var(--sub);font:inherit;font-size:.74rem;font-weight:650;border-radius:999px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
+nav button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+nav button.on{background:var(--brand);color:var(--on-brand)}
+
+/* 넓은 화면(태블릿·가로) */
+@media (min-width:860px){
+  .shell{width:min(100%,62rem)}
+  #tab-rec{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:start;column-gap:calc(var(--gap)*1.5)}
+  #tab-rec .stage{min-height:26rem}
+  #sessions,#tab-set{display:grid;grid-template-columns:1fr 1fr;align-items:start}
+  #tab-set .full{grid-column:1 / -1}
+}
+@media (max-height:520px) and (orientation:landscape){
+  .stage{min-height:0;flex-direction:row;flex-wrap:wrap;gap:8px 20px}
+  .stage .status{width:100%}
+}
+.side{display:flex;flex-direction:column;gap:var(--gap)}
+</style>
+</head>
+<body>
+<div class="shell">
+<header>
+  <h1>녹음정리</h1>
+  <p id="headNote">녹음 파일을 올리면 전사와 요약이<br>드라이브에 저장됩니다</p>
+</header>
+<main>
+
+<!-- 새 정리 -->
+<section id="tab-rec">
+  <div class="stage" id="stage">
+    <p class="status" id="recStatus" aria-live="polite">휴대폰으로 녹음한 파일을 올려 주세요</p>
+    <input type="file" id="file" class="vh" accept="audio/*,video/mp4,.mp3,.m4a,.wav,.aac,.ogg,.flac,.amr,.3gp,.mp4,.webm">
+    <label class="pickbtn" for="file" aria-label="녹음 파일 고르기"><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg></label>
+    <p class="fname" id="fileName">녹음 파일 고르기</p>
+    <p class="cap" id="fileCap">m4a, mp3, wav 등 (1시간 이내 권장)</p>
+    <div class="bar hide" id="bar"><i id="prog"></i></div>
+    <button class="btn hide" id="importBtn">정리 시작</button>
+  </div>
+  <div class="side">
+    <details class="card" id="ctxBox" open>
+      <summary><span>회의 정보 적기<small>참석자와 용어를 적으면 이름과 낱말이 정확해집니다</small></span></summary>
+      <label class="f" for="title">제목</label>
+      <input type="text" id="title" placeholder="예: 12월 귀농귀촌 정책 워크숍">
+      <label class="f" for="kind">어떤 자리인가요</label>
+      <select id="kind">
+        <option value="">알아서 판단</option>
+        <option>회의</option><option>워크숍</option><option>강의·교육</option>
+        <option>토론</option><option>대화·면담</option><option>행사·발표</option>
+      </select>
+      <label class="f" for="hint">참석자, 자주 나오는 용어</label>
+      <textarea id="hint" placeholder="예: 사회 김○○ 팀장, 발표 이○○ 박사. 용어: 체류형농업창업지원센터, 공익직불금"></textarea>
+    </details>
+    <p class="hint" id="recHint">긴 녹음은 정리에 몇 분 걸립니다. 끝날 때까지 이 화면을 켜 두세요.</p>
+  </div>
+</section>
+
+<!-- 녹음 목록 -->
+<section id="tab-list" class="hide">
+  <div id="sessions"></div>
+</section>
+
+<!-- 설정 -->
+<section id="tab-set" class="hide">
+  <div class="card">
+    <h2>API 키</h2>
+    <p class="hint">이 휴대폰 브라우저에만 저장됩니다.</p>
+    <label class="f" for="gemKey">Gemini 키 (받아쓰기)</label>
+    <input type="password" id="gemKey" autocomplete="off">
+    <label class="f" for="clKey">Claude 키 (보정과 요약)</label>
+    <input type="password" id="clKey" autocomplete="off">
+    <label class="f" for="clModel">Claude 모델</label>
+    <select id="clModel">
+      <option value="claude-sonnet-5-5">Sonnet 5.5 (권장)</option>
+      <option value="claude-opus-5-5">Opus 5.5 (최고 품질, 비용 2배)</option>
+      <option value="claude-haiku-5-5">Haiku 5.5 (가장 저렴)</option>
+    </select>
+  </div>
+  <div class="card">
+    <h2>구글 드라이브</h2>
+    <label class="f" for="gasUrl">Apps Script 웹앱 주소</label>
+    <input type="url" id="gasUrl" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" autocapitalize="off">
+    <label class="f" for="gasSecret">비밀번호 (Code.gs의 SECRET과 같게)</label>
+    <input type="password" id="gasSecret" autocomplete="off">
+    <label class="f" for="folder">저장할 폴더 이름</label>
+    <input type="text" id="folder" placeholder="녹음정리">
+    <label class="opt" style="margin-top:10px"><span>녹음(mp3)도 함께 저장</span><input type="checkbox" id="saveAudio"></label>
+    <div class="row" style="margin-top:8px"><button class="btn sm" id="testGas">연결 확인</button><span id="gasMsg" class="hint" style="margin:0"></span></div>
+  </div>
+  <div class="card">
+    <h2>받아쓰기</h2>
+    <label class="opt"><span>말한 사람 구분하기<small>최대 8명, 3명부터는 정확도가 떨어짐</small></span><input type="checkbox" id="diar" checked></label>
+    <label class="f" for="org">문서에 넣을 기관·부서</label>
+    <input type="text" id="org" placeholder="예: 구례군 농업기술센터">
+    <label class="f" for="lang">언어 코드</label>
+    <input type="text" id="lang" placeholder="ko-KR">
+    <label class="f" for="gemModel">Gemini 모델 이름</label>
+    <input type="text" id="gemModel" placeholder="gemini-3.5-transcribe">
+  </div>
+  <div class="full">
+    <button class="btn pri wide" id="saveSet">설정 저장</button>
+    <p class="hint" id="setMsg" style="text-align:center" aria-live="polite"></p>
+  </div>
+</section>
+</main>
+</div>
+
+<nav aria-label="화면 이동">
+  <button data-tab="rec" class="on"><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg>올리기</button>
+  <button data-tab="list"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r=".6"/><circle cx="4" cy="12" r=".6"/><circle cx="4" cy="18" r=".6"/></svg>정리 목록</button>
+  <button data-tab="set"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>설정</button>
+</nav>
+
+<script>
+// 자동 생성: HWPX 기본 양식 (build_template.py)
+const HWPX_TEMPLATE_B64 = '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';
+const HWPX_SECPR_RUN = '<hp:run charPrIDRef="0"><hp:secPr id="" textDirection="HORIZONTAL" spaceColumns="1134" tabStop="8000" tabStopVal="4000" tabStopUnit="HWPUNIT" outlineShapeIDRef="1" memoShapeIDRef="0" textVerticalWidthHead="0" masterPageCnt="0"><hp:grid lineGrid="0" charGrid="0" wonggojiFormat="0"/><hp:startNum pageStartsOn="BOTH" page="0" pic="0" tbl="0" equation="0"/><hp:visibility hideFirstHeader="0" hideFirstFooter="0" hideFirstMasterPage="0" border="SHOW_ALL" fill="SHOW_ALL" hideFirstPageNum="0" hideFirstEmptyLine="0" showLineNumber="0"/><hp:lineNumberShape restartType="0" countBy="0" distance="0" startNumber="0"/><hp:pagePr landscape="WIDELY" width="59528" height="84186" gutterType="LEFT_ONLY"><hp:margin header="4252" footer="4252" gutter="0" left="8504" right="8504" top="5668" bottom="4252"/></hp:pagePr><hp:footNotePr><hp:autoNumFormat type="DIGIT" userChar="" prefixChar="" suffixChar=")" supscript="0"/><hp:noteLine length="-1" type="SOLID" width="0.12 mm" color="#000000"/><hp:noteSpacing betweenNotes="283" belowLine="567" aboveLine="850"/><hp:numbering type="CONTINUOUS" newNum="1"/><hp:placement place="EACH_COLUMN" beneathText="0"/></hp:footNotePr><hp:endNotePr><hp:autoNumFormat type="DIGIT" userChar="" prefixChar="" suffixChar=")" supscript="0"/><hp:noteLine length="14692344" type="SOLID" width="0.12 mm" color="#000000"/><hp:noteSpacing betweenNotes="0" belowLine="567" aboveLine="850"/><hp:numbering type="CONTINUOUS" newNum="1"/><hp:placement place="END_OF_DOCUMENT" beneathText="0"/></hp:endNotePr><hp:pageBorderFill type="BOTH" borderFillIDRef="1" textBorder="PAPER" headerInside="0" footerInside="0" fillArea="PAPER"><hp:offset left="1417" right="1417" top="1417" bottom="1417"/></hp:pageBorderFill><hp:pageBorderFill type="EVEN" borderFillIDRef="1" textBorder="PAPER" headerInside="0" footerInside="0" fillArea="PAPER"><hp:offset left="1417" right="1417" top="1417" bottom="1417"/></hp:pageBorderFill><hp:pageBorderFill type="ODD" borderFillIDRef="1" textBorder="PAPER" headerInside="0" footerInside="0" fillArea="PAPER"><hp:offset left="1417" right="1417" top="1417" bottom="1417"/></hp:pageBorderFill></hp:secPr><hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="1" sameSz="1" sameGap="0"/></hp:ctrl></hp:run>';
+const HWPX_STYLE = {
+  title:{c:7,p:20}, h1:{c:8,p:21}, h2:{c:12,p:26}, body:{c:9,p:22},
+  bullet:{c:9,p:23}, sub:{c:9,p:24}, meta:{c:11,p:25}, spk:{c:10,p:22}
+};
+
+</script>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const QS = new URLSearchParams(location.search);
+const SR = 16000;                                   // 녹음 표본화 주파수(받아쓰기용)
+const KBPS = 32;
+const SEG_SEC = Number(QS.get('segsec')) || 25 * 60; // 화자 구분 한도(30분)보다 짧게 자름
+const FLUSH_SEC = 15;                                // 이 간격으로 기기에 임시 저장
+
+/* ════════ 설정 ════════ */
+const SET_KEYS = ['gemKey','clKey','clModel','gasUrl','gasSecret','folder','lang','gemModel','org'];
+const SET_BOOL = ['saveAudio','diar'];
+const DEFAULTS = {clModel:'claude-sonnet-5-5', folder:'녹음정리', lang:'ko-KR', gemModel:'gemini-3.5-transcribe', diar:true, saveAudio:false};
+function cfg(){
+  let s = {};
+  try { s = JSON.parse(localStorage.getItem('rec.settings') || '{}'); } catch(e){}
+  return Object.assign({}, DEFAULTS, s);
+}
+function loadSettings(){
+  const s = cfg();
+  SET_KEYS.forEach(k => { if ($('#'+k)) $('#'+k).value = s[k] || ''; });
+  SET_BOOL.forEach(k => { if ($('#'+k)) $('#'+k).checked = !!s[k]; });
+}
+function saveSettings(){
+  const s = {};
+  SET_KEYS.forEach(k => s[k] = $('#'+k).value.trim());
+  SET_BOOL.forEach(k => s[k] = $('#'+k).checked);
+  Object.keys(DEFAULTS).forEach(k => { if (s[k] === '') s[k] = DEFAULTS[k]; });
+  try { localStorage.setItem('rec.settings', JSON.stringify(s)); } catch(e){}
+  return s;
+}
+
+/* ════════ 기기 저장소(IndexedDB) ════════ */
+let dbp;
+function db(){
+  if (!dbp) dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('recnote', 1);
+    r.onupgradeneeded = () => {
+      r.result.createObjectStore('sessions', {keyPath:'id'});
+      r.result.createObjectStore('chunks', {keyPath:['sid','seg','seq']});
+    };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  return dbp;
+}
+async function tx(store, mode, fn){
+  const d = await db();
+  return new Promise((res, rej) => {
+    const t = d.transaction(store, mode);
+    const out = fn(t.objectStore(store));
+    t.oncomplete = () => res(out && 'result' in out ? out.result : out);
+    t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error);
+  });
+}
+const putSession = s => tx('sessions','readwrite', o => o.put(s));
+const getSession = id => tx('sessions','readonly', o => o.get(id));
+const allSessions = () => tx('sessions','readonly', o => o.getAll());
+const putChunk = c => tx('chunks','readwrite', o => o.put(c));
+const segChunks = (sid, seg) => tx('chunks','readonly', o => o.getAll(IDBKeyRange.bound([sid,seg,0],[sid,seg,1e9])));
+const allChunks = sid => tx('chunks','readonly', o => o.getAll(IDBKeyRange.bound([sid,0,0],[sid,1e6,1e9])));
+async function deleteSession(id){
+  await tx('chunks','readwrite', o => o.delete(IDBKeyRange.bound([id,0,0],[id,1e6,1e9])));
+  await tx('sessions','readwrite', o => o.delete(id));
+}
+async function segBlob(sid, seg){
+  const cs = await segChunks(sid, seg);
+  return new Blob(cs.map(c => c.data), {type:'audio/mpeg'});
+}
+
+/* ════════ mp3 기록기: PCM → 16kHz 모노 mp3, 25분 단위 분할 ════════ */
+class Mp3Writer {
+  constructor(sid, inRate){
+    this.sid = sid; this.ratio = inRate / SR;
+    this.acc = 0; this.accN = 0; this.pos = 0;          // 다운샘플 누적
+    this.pcm = new Int16Array(1152 * 8); this.pcmN = 0;
+    this.seg = 0; this.seq = 0; this.segSamples = 0; this.total = 0;
+    this.pending = []; this.pendingSamples = 0; this.sinceFlush = 0;
+    this.segDur = []; this.queue = Promise.resolve();
+    this.enc = new lamejs.Mp3Encoder(1, SR, KBPS);
+  }
+  push(f32){                                             // 입력: 임의 표본화 주파수의 모노 Float32
+    const r = this.ratio;
+    for (let i = 0; i < f32.length; i++){
+      this.acc += f32[i]; this.accN++; this.pos += 1;
+      if (this.pos >= r){
+        this.pos -= r;
+        let v = this.acc / this.accN; this.acc = 0; this.accN = 0;
+        v = Math.max(-1, Math.min(1, v));
+        this.pcm[this.pcmN++] = v < 0 ? v * 32768 : v * 32767;
+        if (this.pcmN === this.pcm.length) this._encode();
+      }
+    }
+  }
+  _encode(){
+    if (!this.pcmN) return;
+    const buf = this.enc.encodeBuffer(this.pcm.subarray(0, this.pcmN));
+    if (buf.length) this.pending.push(new Uint8Array(buf));
+    this.segSamples += this.pcmN; this.total += this.pcmN;
+    this.pendingSamples += this.pcmN; this.sinceFlush += this.pcmN; this.pcmN = 0;
+    if (this.segSamples >= SEG_SEC * SR) this._closeSeg();
+    else if (this.sinceFlush >= FLUSH_SEC * SR) this._store();
+  }
+  _store(){
+    this.sinceFlush = 0;
+    if (!this.pending.length) return;
+    const blob = new Blob(this.pending); const samples = this.pendingSamples;
+    this.pending = []; this.pendingSamples = 0;
+    const rec = {sid:this.sid, seg:this.seg, seq:this.seq++, samples};
+    this.queue = this.queue.then(() => blob.arrayBuffer()).then(ab => putChunk(Object.assign(rec, {data:ab}))).catch(e => console.error(e));
+  }
+  _closeSeg(){
+    const tail = this.enc.flush();
+    if (tail.length) this.pending.push(new Uint8Array(tail));
+    this._store();
+    this.segDur[this.seg] = this.segSamples / SR;
+    this.seg++; this.seq = 0; this.segSamples = 0;
+    this.enc = new lamejs.Mp3Encoder(1, SR, KBPS);
+  }
+  async finish(){
+    this._encode();
+    if (this.segSamples > 0) this._closeSeg();
+    await this.queue;
+    return {segDur: this.segDur, duration: this.total / SR};
+  }
+  get seconds(){ return (this.total + this.pcmN) / SR; }
+}
+
+/* ════════ 공통 도우미 ════════ */
+let importing = false;
+const fmtT = s => { s = Math.floor(s); return [s/3600|0, (s%3600)/60|0, s%60].map(n => String(n).padStart(2,'0')).join(':'); };
+const dateOf = s => { const d = new Date(s.recordedAt || s.createdAt); return `${d.getFullYear()}. ${d.getMonth()+1}. ${d.getDate()}.`; };
+const today = () => { const d = new Date(); return `${d.getFullYear()}. ${d.getMonth()+1}. ${d.getDate()}.`; };
+const stamp = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+function setStatus(msg){ $('#recStatus').textContent = msg; }
+
+let wl = null;
+async function wake(on){
+  try {
+    if (on && 'wakeLock' in navigator) wl = await navigator.wakeLock.request('screen');
+    else if (!on && wl){ await wl.release(); wl = null; }
+  } catch(e){}
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && (busy || importing)) wake(true); });
+window.addEventListener('beforeunload', e => { if (importing || busy){ e.preventDefault(); e.returnValue = ''; } });
+
+/* ════════ 녹음 파일 → 16kHz mp3, 25분 단위 분할 ════════ */
+const IDLE_MSG = '휴대폰으로 녹음한 파일을 올려 주세요';
+function resetStage(){
+  $('#file').value = ''; $('#stage').classList.remove('has');
+  $('#fileName').textContent = '녹음 파일 고르기'; $('#fileCap').textContent = 'm4a, mp3, wav 등 (1시간 이내 권장)';
+  $('#bar').classList.add('hide'); $('#prog').style.width = '0'; $('#importBtn').classList.add('hide'); $('#importBtn').disabled = false;
+}
+async function importFile(file){
+  if (importing) return;
+  if (typeof lamejs === 'undefined') return alert('변환 모듈을 불러오지 못했습니다. 인터넷 연결을 확인하고 새로 고침 하세요.');
+  const s0 = cfg();
+  if (!s0.gemKey || !s0.clKey){ showTab('set'); return alert('설정에서 Gemini 키와 Claude 키를 먼저 넣어 주세요.'); }
+  importing = true; wake(true);
+  $('#importBtn').disabled = true; $('#bar').classList.remove('hide');
+  setStatus('파일 읽는 중… 긴 녹음은 1~2분 걸립니다');
+  let ok = false, sess;
+  try {
+    const ab = await file.arrayBuffer();
+    let buf;
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const dec = (c, data) => new Promise((res, rej) => { const p = c.decodeAudioData(data, res, rej); if (p && p.catch) p.catch(rej); });
+    try { buf = await dec(new OAC(1, SR, SR), ab.slice(0)); }
+    catch(e){ const AC = window.AudioContext || window.webkitAudioContext; const c = new AC(); try { buf = await dec(c, ab.slice(0)); } finally { c.close(); } }
+    sess = {id:'s'+Date.now(), createdAt:Date.now(), recordedAt: file.lastModified || Date.now(), source:'file', fileName:file.name,
+      title:$('#title').value.trim(), kind:$('#kind').value, hint:$('#hint').value.trim(),
+      status:'recording', duration:0, segDur:[]};
+    await putSession(sess);
+    const w = new Mp3Writer(sess.id, buf.sampleRate);
+    const ch = []; for (let c = 0; c < buf.numberOfChannels; c++) ch.push(buf.getChannelData(c));
+    const N = buf.length, STEP = buf.sampleRate * 20;
+    const mono = new Float32Array(STEP);
+    for (let i = 0; i < N; i += STEP){
+      const n = Math.min(STEP, N - i);
+      for (let j = 0; j < n; j++){ let v = 0; for (let c = 0; c < ch.length; c++) v += ch[c][i+j]; mono[j] = v / ch.length; }
+      w.push(n === STEP ? mono : mono.subarray(0, n));
+      const pct = Math.round((i + n) / N * 100);
+      setStatus(`받아쓰기용으로 바꾸는 중 ${pct}%`); $('#prog').style.width = pct + '%';
+      await new Promise(r => setTimeout(r, 0));
+    }
+    const fin = await w.finish();
+    if (fin.duration < 1) throw new Error('소리가 들어 있지 않은 파일입니다.');
+    sess.status = 'recorded'; sess.duration = fin.duration; sess.segDur = fin.segDur;
+    await putSession(sess);
+    ok = true;
+  } catch(e){
+    console.error(e);
+    if (sess) await deleteSession(sess.id);
+    setStatus(IDLE_MSG);
+    alert('이 파일을 읽지 못했습니다. 너무 길면 나눠서 올리고, 형식이 특이하면 mp3나 m4a로 바꿔서 올려 주세요.\n(' + (e && e.message || e) + ')');
+  }
+  importing = false; wake(false);
+  if (ok){
+    ['#title','#hint'].forEach(k => $(k).value = ''); $('#kind').value = '';
+    resetStage(); setStatus(IDLE_MSG);
+    await renderSessions(); showTab('list');
+    runPipeline(sess.id);
+  } else { $('#importBtn').disabled = false; $('#bar').classList.add('hide'); }
+}
+
+/* ════════ 받아쓰기: Gemini ════════ */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function blobB64(blob){
+  return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.onerror = () => rej(fr.error); fr.readAsDataURL(blob); });
+}
+async function fetchRetry(url, opt, tries = 3){
+  let last;
+  for (let i = 0; i < tries; i++){
+    try {
+      const r = await fetch(url, opt);
+      if (r.ok) return r;
+      const body = await r.text();
+      last = new Error(`HTTP ${r.status}: ${body.slice(0, 300)}`); last.status = r.status;
+      if (![408, 429, 500, 502, 503, 504, 529].includes(r.status)) throw last;
+    } catch(e){ last = e; if (e.status && ![408,429,500,502,503,504,529].includes(e.status)) throw e; }
+    await sleep(4000 * (i + 1));
+  }
+  throw last;
+}
+const secOf = v => typeof v === 'number' ? v : parseFloat(String(v || '0').replace('s','')) || 0;
+function collectWords(o, out){
+  if (!o || typeof o !== 'object') return out;
+  if (Array.isArray(o)){ o.forEach(x => collectWords(x, out)); return out; }
+  if (o.type === 'word_info' && typeof o.text === 'string') out.push(o);
+  else Object.values(o).forEach(v => collectWords(v, out));
+  return out;
+}
+function collectText(o, out){
+  if (!o || typeof o !== 'object') return out;
+  if (Array.isArray(o)){ o.forEach(x => collectText(x, out)); return out; }
+  if (o.type === 'text' && typeof o.text === 'string') out.push(o.text);
+  Object.entries(o).forEach(([k, v]) => { if (k !== 'annotations') collectText(v, out); });
+  return out;
+}
+async function transcribeSegment(blob, offsetSec, s, vocab){
+  const mode = {type:'verbatim'};
+  if (s.diar) mode.diarization_mode = 'speaker';
+  const tc = {language_codes:[s.lang || 'ko-KR'], mode};
+  if (!s.diar && vocab.length) tc.custom_vocabulary = vocab.slice(0, 100);
+  const body = {model: s.gemModel, input:[{type:'audio', data: await blobB64(blob), mime_type:'audio/mp3'}], generation_config:{transcription_config: tc}};
+  const r = await fetchRetry('https://generativelanguage.googleapis.com/v1beta/interactions', {
+    method:'POST', headers:{'Content-Type':'application/json', 'x-goog-api-key': s.gemKey}, body: JSON.stringify(body)});
+  const j = await r.json();
+  const words = collectWords(j, []);
+  const lines = [];
+  if (words.length){
+    let cur = null;
+    for (const w of words){
+      const spk = w.speaker || '', t = secOf(w.start_offset);
+      if (!cur || cur.spk !== spk || (t - cur.last > 20 && /[.?!。]$/.test(cur.text))){
+        cur = {spk, t, text:'', last:t}; lines.push(cur);
+      }
+      cur.text += (cur.text ? ' ' : '') + w.text.trim(); cur.last = secOf(w.end_offset) || t;
+    }
+    return lines.map(l => `[${fmtT(offsetSec + l.t)}] ${l.spk ? l.spk.replace(/^spk_/, '화자') : '화자'}: ${l.text}`).join('\n');
+  }
+  const text = (typeof j.output_text === 'string' && j.output_text) || collectText(j.steps || j.outputs || j, []).join(' ');
+  if (!text.trim()) throw new Error('받아쓰기 결과가 비어 있습니다: ' + JSON.stringify(j).slice(0, 300));
+  return `[${fmtT(offsetSec)}] ${text.trim()}`;
+}
+
+/* ════════ 맥락 보정·요약: Claude ════════ */
+async function claude(s, system, user, maxTokens, onProgress){
+  const r = await fetchRetry('https://api.anthropic.com/v1/messages', {
+    method:'POST',
+    headers:{'content-type':'application/json', 'x-api-key': s.clKey, 'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true'},
+    body: JSON.stringify({model: s.clModel, max_tokens: maxTokens, stream:true, system, messages:[{role:'user', content:user}]})});
+  const reader = r.body.getReader(), dec = new TextDecoder();
+  let buf = '', out = '', stop = '';
+  for (;;){
+    const {done, value} = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, {stream:true});
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0){
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!line.startsWith('data:')) continue;
+      let ev; try { ev = JSON.parse(line.slice(5)); } catch(e){ continue; }
+      if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta'){ out += ev.delta.text; if (onProgress) onProgress(out.length); }
+      else if (ev.type === 'message_delta' && ev.delta) stop = ev.delta.stop_reason || stop;
+      else if (ev.type === 'error') throw new Error('Claude 오류: ' + JSON.stringify(ev.error).slice(0, 300));
+    }
+  }
+  if (stop === 'refusal') throw new Error('Claude가 이 내용의 처리를 거절했습니다.');
+  return {text: out, truncated: stop === 'max_tokens'};
+}
+function parseJson(t){
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a < 0 || b < a) throw new Error('결과 형식 오류');
+  return JSON.parse(t.slice(a, b + 1));
+}
+const hintBlock = sess => [
+  sess.title && `제목: ${sess.title}`,
+  sess.kind && `상황(사용자 지정): ${sess.kind}`,
+  sess.hint && `사용자 메모(참석자·용어): ${sess.hint}`,
+  `녹음일: ${dateOf(sess)}`, `녹음 길이: ${fmtT(sess.duration)}`,
+  sess.fileName && `파일 이름: ${sess.fileName}`
+].filter(Boolean).join('\n');
+
+const SYS_ANALYZE = `당신은 한국어 녹취록을 다루는 전문 속기사이자 편집자입니다. 음성인식(STT)으로 만든 초벌 받아쓰기 전체를 읽고, 뒤이은 교정과 요약에 쓸 "맥락 분석"을 만듭니다.
+
+초벌 받아쓰기의 특징:
+- 여러 부(25분 단위)로 나뉘어 있고, 화자 번호(화자1, 화자2…)는 부마다 새로 매겨져서 같은 번호가 다른 사람일 수 있습니다.
+- 고유명사·전문용어·숫자가 비슷한 소리의 다른 말로 잘못 적힌 곳이 있습니다.
+
+할 일:
+1. 전체 흐름을 보고 상황 유형을 판단합니다(사용자가 지정했으면 그것을 따름).
+2. 말투·호칭·역할(사회, 발표, 질문, 답변)을 근거로 부별 화자 번호가 실제로 누구인지 짝짓습니다. 이름이나 직함이 대화에서 확인되면 쓰고, 확인되지 않으면 "사회자", "발표자", "참석자 A"처럼 역할로 부릅니다. 추측으로 실명을 붙이지 않습니다.
+3. 문맥상 잘못 인식된 것이 분명한 낱말을 찾아 바른 표기를 정합니다. 사용자 메모에 있는 용어를 우선합니다. 확신이 없으면 넣지 않습니다.
+
+다음 JSON만 출력합니다. 설명이나 코드블록 표시는 쓰지 않습니다.
+{"type":"회의|워크숍|강의·교육|토론|대화·면담|행사·발표|기타 중 하나","title":"내용에 맞는 간결한 제목","topic":"무엇에 관한 자리인지 한두 문장","flow":["전체 흐름을 순서대로 3~8개"],"speakers":[{"part":1,"raw":"화자1","name":"사회자"}],"glossary":[{"heard":"잘못 적힌 말","correct":"바른 표기"}],"notes":"교정할 때 주의할 점(없으면 빈 문자열)"}`;
+
+const SYS_CORRECT = `당신은 한국어 녹취록 교정 전문 속기사입니다. 음성인식 초벌 받아쓰기의 한 부분을 맥락에 맞게 바로잡아 "전사 기록"을 만듭니다. 이 기록은 원본 대신 보관되므로 말한 내용이 그대로 남아야 합니다.
+
+반드시 지킬 것:
+- 요약하거나 줄이지 않습니다. 발언을 빼거나, 없는 말을 보태거나, 순서를 바꾸지 않습니다.
+- 고칠 수 있는 것은 음성인식 오류뿐입니다: 잘못 들은 낱말(맥락 분석의 glossary와 앞뒤 문맥으로 판단), 띄어쓰기, 문장부호, 잘못 끊긴 문장.
+- "어", "음", "그" 같은 뜻 없는 군말과 말 더듬은 반복만 덜어 냅니다. 말투와 표현은 화자의 것을 그대로 둡니다.
+- 숫자, 날짜, 금액, 이름은 들린 대로 두고, 문맥으로 확신할 수 있을 때만 고칩니다. 불확실하면 그 말 뒤에 [?]를 붙입니다. 알아들을 수 없는 구간은 [불명확]으로 적습니다.
+- 화자 표시는 맥락 분석의 speakers 대응표에 따라 통일된 이름으로 바꿉니다. 문맥상 화자 구분이 틀린 것이 분명하면 바로잡습니다. 같은 사람의 발언이 잘게 쪼개져 있으면 합치고, 한 덩어리에 두 사람 말이 섞여 있으면 나눕니다.
+- 시각 표시는 각 발언이 시작한 시각을 그대로 씁니다.
+
+출력 형식(한 발언에 한 줄, 다른 말은 쓰지 않음):
+[00:12:34] 화자 이름: 발언 내용`;
+
+const SYS_SUMMARY = `당신은 공공기관에서 회의록과 결과보고서를 쓰는 숙련된 담당자입니다. 교정된 전사 기록을 읽고, 자리에 없던 사람이 이것만 읽어도 무슨 말이 오갔고 무엇이 정해졌는지 알 수 있는 요약을 만듭니다.
+
+상황 유형에 맞춰 sections를 구성합니다:
+- 회의: 안건별로 논의 내용을 정리. 결정 사항과 조치 사항(담당자·기한)을 빠짐없이.
+- 워크숍, 강의·교육: 주제별 핵심 내용, 소개된 사례·수치, 업무에 적용할 점. 질의응답은 qna에.
+- 토론: 쟁점별로 각 입장과 근거를 발언자와 함께 균형 있게. 합의된 점과 남은 쟁점을 구분.
+- 대화·면담: 주요 화제별 오간 내용, 서로 확인하거나 약속한 것, 후속 조치.
+- 행사·발표, 기타: 순서에 따라 주요 내용.
+
+반드시 지킬 것:
+- 전사 기록에 있는 내용만 씁니다. 추측이나 일반론을 보태지 않습니다.
+- 숫자, 날짜, 금액, 이름, 기관명은 전사 기록 그대로 정확히 옮깁니다. 전사에 [?]나 [불명확]이 붙은 내용을 쓸 때는 uncertain에 "확인 필요"로 적습니다.
+- 누가 말했는지가 중요한 내용(결정, 약속, 반대 의견)은 발언자를 밝힙니다.
+- 문체는 개조식 공문서체(~함, ~임, ~하기로 함)로, 한 항목은 한 문장으로 구체적으로 씁니다.
+- 분량은 녹음 길이에 맞춥니다. 짧은 대화는 간결하게, 긴 자리는 주제별로 충분히.
+- 해당 내용이 없는 항목은 빈 배열로 둡니다.
+
+다음 JSON만 출력합니다. 설명이나 코드블록 표시는 쓰지 않습니다.
+{"title":"문서 제목","type":"상황 유형","datetime":"일시(전사에서 확인되면 구체적으로, 아니면 녹음일)","participants":["참석자 또는 발언자"],"one_line":"전체를 한 문장으로","overview":["핵심 요약 3~6개"],"sections":[{"heading":"소제목","items":[{"text":"내용","sub":["세부 내용(없으면 빈 배열)"]}]}],"decisions":["결정 사항"],"action_items":[{"task":"할 일","owner":"담당(모르면 빈 문자열)","due":"기한(모르면 빈 문자열)"}],"open_issues":["쟁점이 남았거나 추후 논의할 사항"],"qna":[{"q":"질문","a":"답변"}],"uncertain":["확인이 필요한 내용"]}`;
+
+/* ════════ 한글(HWPX) 문서 만들기 ════════ */
+const xesc = t => String(t == null ? '' : t).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g, '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+async function buildHwpx(blocks, previewText){
+  let pid = 1000;
+  const para = (b, first) => {
+    const st = HWPX_STYLE[b.s] || HWPX_STYLE.body;
+    const runs = (b.runs || [{t:b.t}]).map(r => {
+      const c = r.s ? HWPX_STYLE[r.s].c : st.c;
+      return `<hp:run charPrIDRef="${c}"><hp:t>${xesc(r.t)}</hp:t></hp:run>`;
+    }).join('');
+    return `<hp:p id="${pid++}" paraPrIDRef="${st.p}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">${first ? HWPX_SECPR_RUN : ''}${runs}</hp:p>`;
+  };
+  const body = blocks.map((b, i) => para(b, i === 0)).join('');
+  const zip = await JSZip.loadAsync(HWPX_TEMPLATE_B64, {base64:true});
+  const sec = await zip.file('Contents/section0.xml').async('string');
+  const hpf = await zip.file('Contents/content.hpf').async('string');
+  const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+  const out = new JSZip();
+  out.file('mimetype', 'application/hwp+zip', {compression:'STORE'});
+  for (const name of Object.keys(zip.files)){
+    if (name === 'mimetype' || zip.files[name].dir) continue;
+    let data;
+    if (name === 'Contents/section0.xml') data = sec.replace('{{BODY}}', body);
+    else if (name === 'Contents/content.hpf') data = hpf.replace(/(<opf:meta name="(?:CreatedDate|ModifiedDate)" content="text">)[^<]*/g, '$1' + now);
+    else if (name === 'Preview/PrvText.txt') data = previewText.slice(0, 1000);
+    else data = await zip.file(name).async('uint8array');
+    out.file(name, data, {compression:'DEFLATE'});
+  }
+  return out.generateAsync({type:'blob', mimeType:'application/hwp+zip'});
+}
+const FOOT = '※ 이 문서는 녹음을 AI(받아쓰기: Gemini, 맥락 보정·요약: Claude)로 자동 정리한 것으로, 중요한 내용은 녹음과 대조하여 확인해야 함.';
+function summaryBlocks(sm, sess, org){
+  const B = [{s:'title', t: sm.title || sess.title || '요약'}];
+  B.push({s:'meta', t: [org, '작성일 ' + today()].filter(Boolean).join(' · ')});
+  B.push({s:'h1', t:'□ 개요'});
+  B.push({s:'bullet', t:'○ 일시: ' + (sm.datetime || dateOf(sess))});
+  B.push({s:'bullet', t:'○ 구분: ' + (sm.type || sess.kind || '기타') + ` (녹음 ${fmtT(sess.duration)})`});
+  if ((sm.participants || []).length) B.push({s:'bullet', t:'○ 참석(발언)자: ' + sm.participants.join(', ')});
+  if (sm.one_line) B.push({s:'bullet', t:'○ 요지: ' + sm.one_line});
+  const list = (title, arr, f) => { if (arr && arr.length){ B.push({s:'h1', t:'□ ' + title}); arr.forEach(x => f(x)); } };
+  list('핵심 요약', sm.overview, x => B.push({s:'bullet', t:'○ ' + x}));
+  (sm.sections || []).forEach(sec => {
+    if (!sec || !(sec.items || []).length) return;
+    B.push({s:'h1', t:'□ ' + sec.heading});
+    sec.items.forEach(it => {
+      const o = typeof it === 'string' ? {text:it, sub:[]} : it;
+      B.push({s:'bullet', t:'○ ' + o.text});
+      (o.sub || []).forEach(x => B.push({s:'sub', t:'- ' + x}));
+    });
+  });
+  list('결정 사항', sm.decisions, x => B.push({s:'bullet', t:'○ ' + x}));
+  list('조치 사항', sm.action_items, x => B.push({s:'bullet', t:'○ ' + x.task + ((x.owner || x.due) ? ` (${[x.owner && '담당: ' + x.owner, x.due && '기한: ' + x.due].filter(Boolean).join(', ')})` : '')}));
+  list('남은 쟁점·추후 논의', sm.open_issues, x => B.push({s:'bullet', t:'○ ' + x}));
+  list('질의응답', sm.qna, x => { B.push({s:'bullet', t:'○ (질문) ' + x.q}); B.push({s:'sub', t:'- (답변) ' + x.a}); });
+  list('확인 필요 사항', sm.uncertain, x => B.push({s:'bullet', t:'○ ' + x}));
+  B.push({s:'body', t:''}); B.push({s:'meta', t: FOOT});
+  return B;
+}
+function transcriptBlocks(text, sm, sess, org){
+  const B = [{s:'title', t: (sm.title || sess.title || '녹음') + ' 전사 기록'}];
+  B.push({s:'meta', t: [org, '작성일 ' + today()].filter(Boolean).join(' · ')});
+  B.push({s:'h1', t:'□ 개요'});
+  B.push({s:'bullet', t:'○ 일시: ' + (sm.datetime || dateOf(sess))});
+  B.push({s:'bullet', t:'○ 구분: ' + (sm.type || '기타') + ` (녹음 ${fmtT(sess.duration)})`});
+  if ((sm.participants || []).length) B.push({s:'bullet', t:'○ 참석(발언)자: ' + sm.participants.join(', ')});
+  B.push({s:'bullet', t:'○ 표기: [?]는 불확실한 낱말, [불명확]은 알아듣기 어려운 구간'});
+  B.push({s:'h1', t:'□ 전사 내용'});
+  text.split(/\n+/).forEach(line => {
+    line = line.trim(); if (!line) return;
+    const m = line.match(/^(\[\d{1,2}:\d{2}(?::\d{2})?\])\s*([^:：]{1,40})[:：]\s*(.*)$/);
+    if (m) B.push({s:'body', runs:[{s:'meta', t:m[1] + ' '}, {s:'spk', t:m[2].trim() + ': '}, {t:m[3]}]});
+    else B.push({s:'body', t: line});
+  });
+  B.push({s:'body', t:''}); B.push({s:'meta', t: FOOT});
+  return B;
+}
+function summaryText(sm){
+  const L = [sm.title, sm.one_line && '요지: ' + sm.one_line, ''];
+  (sm.overview || []).forEach(x => L.push('○ ' + x));
+  if ((sm.decisions || []).length){ L.push('', '[결정 사항]'); sm.decisions.forEach(x => L.push('○ ' + x)); }
+  if ((sm.action_items || []).length){ L.push('', '[조치 사항]'); sm.action_items.forEach(x => L.push('○ ' + x.task + (x.owner ? ` (${x.owner})` : ''))); }
+  return L.filter(x => x != null && x !== false).join('\n');
+}
+
+/* ════════ 구글 드라이브 (Apps Script 경유) ════════ */
+async function gas(s, payload){
+  const r = await fetch(s.gasUrl, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify(Object.assign({secret: s.gasSecret, root: s.folder}, payload)), redirect:'follow'});
+  const t = await r.text();
+  let j; try { j = JSON.parse(t); } catch(e){ throw new Error('Apps Script 응답을 읽을 수 없습니다. 웹앱 주소와 배포 설정(액세스: 모든 사용자)을 확인하세요.'); }
+  if (!j.ok) throw new Error(j.error || 'Apps Script 오류');
+  return j;
+}
+
+/* ════════ 전체 처리 ════════ */
+let busy = false;
+const outputs = {};          // sid → {files:[{name, blob}]}
+const safeName = t => String(t).replace(/[\\/:*?"<>|#&'()\[\]{}%+=,;!@^~`$]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || '녹음';
+
+async function runPipeline(sid, fresh){
+  if (busy) return alert('다른 녹음을 처리하고 있습니다. 끝난 뒤 다시 눌러 주세요.');
+  const s = cfg();
+  if (!s.gemKey || !s.clKey){ showTab('set'); return alert('설정에서 Gemini API 키와 Claude API 키를 먼저 넣어 주세요.'); }
+  busy = true; wake(true);
+  let sess = await getSession(sid);
+  if (fresh){ delete sess.raw; delete sess.analysis; delete sess.corrected; delete sess.summary; delete sess.drive; }
+  const n = sess.segDur.length;
+  const steps = [['stt','받아쓰기'], ['ctx','맥락 분석'], ['fix','전사 보정'], ['sum','요약'], ['doc','한글파일 만들기'], ['drv','구글 드라이브 저장']];
+  const box = document.querySelector(`[data-sid="${sid}"] .steps`);
+  const mark = (k, st, extra) => { if (!box) return; let li = box.querySelector(`[data-k="${k}"]`); if (!li){ li = document.createElement('li'); li.dataset.k = k; box.appendChild(li); } li.className = st; li.textContent = ({doing:'▶ ', done:'✓ ', fail:'✕ ', '':'· '})[st] + steps.find(x => x[0] === k)[1] + (extra ? ' ' + extra : ''); };
+  if (box){ box.innerHTML = ''; steps.forEach(x => mark(x[0], '')); }
+  let cur = 'stt';
+  try {
+    sess.status = 'processing'; await putSession(sess);
+    /* 1) 받아쓰기 */
+    sess.raw = sess.raw || [];
+    const vocab = (sess.hint || '').split(/[,\n·:：]/).map(x => x.trim()).filter(x => x && x.length <= 20);
+    let off = 0;
+    for (let i = 0; i < n; i++){
+      if (!sess.raw[i]){
+        mark('stt', 'doing', `(${i + 1}/${n})`);
+        sess.raw[i] = await transcribeSegment(await segBlob(sid, i), off, s, vocab);
+        await putSession(sess);
+      }
+      off += sess.segDur[i];
+    }
+    mark('stt', 'done');
+    const rawAll = sess.raw.map((t, i) => `=== ${i + 1}부 ===\n${t}`).join('\n\n');
+    /* 2) 맥락 분석 */
+    cur = 'ctx';
+    if (!sess.analysis){
+      mark('ctx', 'doing');
+      const a = await claude(s, SYS_ANALYZE, `<기본정보>\n${hintBlock(sess)}\n</기본정보>\n\n<초벌_받아쓰기>\n${rawAll}\n</초벌_받아쓰기>`, 8000);
+      try { sess.analysis = parseJson(a.text); } catch(e){ sess.analysis = {type: sess.kind || '기타', title: sess.title || '', topic:'', speakers:[], glossary:[], notes:''}; }
+      if (sess.kind) sess.analysis.type = sess.kind;
+      await putSession(sess);
+    }
+    mark('ctx', 'done', `· ${sess.analysis.type}`);
+    /* 3) 전사 보정 (부별) */
+    cur = 'fix';
+    sess.corrected = sess.corrected || [];
+    for (let i = 0; i < n; i++){
+      if (sess.corrected[i]) continue;
+      mark('fix', 'doing', `(${i + 1}/${n})`);
+      const prev = i > 0 ? sess.corrected[i - 1].slice(-700) : '';
+      const user = `<기본정보>\n${hintBlock(sess)}\n</기본정보>\n\n<맥락_분석>\n${JSON.stringify(sess.analysis)}\n</맥락_분석>\n\n` +
+        (prev ? `<앞부분_끝(이미 교정됨, 이어지는 흐름 참고용이며 다시 출력하지 않음)>\n${prev}\n</앞부분_끝>\n\n` : '') +
+        `<교정할_부분 part="${i + 1}" 전체="${n}">\n${sess.raw[i]}\n</교정할_부분>`;
+      const c = await claude(s, SYS_CORRECT, user, 48000, len => mark('fix', 'doing', `(${i + 1}/${n}) ${len.toLocaleString()}자`));
+      sess.corrected[i] = c.text.trim() + (c.truncated ? '\n[이 부분은 길이 제한으로 끝이 잘렸습니다. 받아쓰기 원문 파일을 참고하세요.]' : '');
+      await putSession(sess);
+    }
+    mark('fix', 'done');
+    const corrAll = sess.corrected.join('\n');
+    /* 4) 요약 */
+    cur = 'sum';
+    if (!sess.summary){
+      mark('sum', 'doing');
+      const r = await claude(s, SYS_SUMMARY, `<기본정보>\n${hintBlock(sess)}\n상황 유형: ${sess.analysis.type}\n주제: ${sess.analysis.topic || ''}\n</기본정보>\n\n<전사_기록>\n${corrAll}\n</전사_기록>`, 20000, len => mark('sum', 'doing', `${len.toLocaleString()}자`));
+      sess.summary = parseJson(r.text);
+      if (!sess.title) sess.title = sess.summary.title || sess.analysis.title || '';
+      await putSession(sess);
+    }
+    mark('sum', 'done');
+    /* 5) 한글파일 */
+    cur = 'doc'; mark('doc', 'doing');
+    const sm = sess.summary, base = `${stamp(new Date(sess.recordedAt || sess.createdAt))} ${safeName(sm.title || sess.title)}`;
+    const files = [
+      {name: `${base} 요약.hwpx`, blob: await buildHwpx(summaryBlocks(sm, sess, s.org), summaryText(sm)), mime:'application/hwp+zip'},
+      {name: `${base} 전사.hwpx`, blob: await buildHwpx(transcriptBlocks(corrAll, sm, sess, s.org), corrAll), mime:'application/hwp+zip'},
+      {name: `${base} 받아쓰기 원문.txt`, blob: new Blob(['﻿' + rawAll], {type:'text/plain'}), mime:'text/plain'}
+    ];
+    outputs[sid] = {files};
+    mark('doc', 'done');
+    /* 6) 드라이브 */
+    cur = 'drv';
+    if (s.gasUrl){
+      if (s.saveAudio) for (let i = 0; i < n; i++) files.push({name: `${base} 녹음${n > 1 ? ' ' + (i + 1) + '부' : ''}.mp3`, blob: await segBlob(sid, i), mime:'audio/mpeg', audio:true});
+      let folderUrl = '', folderId = '';
+      for (let i = 0; i < files.length; i++){
+        mark('drv', 'doing', `(${i + 1}/${files.length})`);
+        const j = await gas(s, {action:'upload', sub: base, folderId, name: files[i].name, mime: files[i].mime, data: await blobB64(files[i].blob)});
+        folderUrl = j.folderUrl; folderId = j.folderId;
+      }
+      sess.drive = folderUrl; mark('drv', 'done');
+    } else mark('drv', 'fail', '· 설정에 Apps Script 주소가 없어 건너뜀 (아래에서 파일을 직접 받을 수 있음)');
+    sess.status = 'done'; await putSession(sess);
+  } catch(e){
+    console.error(e);
+    mark(cur, 'fail', '· ' + explainApiError(e, cur));
+    sess.status = 'error'; sess.error = String(e.message || e); await putSession(sess);
+  }
+  busy = false; wake(false);
+  await renderSessions(sid);
+}
+function explainApiError(e, step){
+  const m = String(e && e.message || e), st = e && e.status;
+  const who = step === 'stt' ? 'Gemini' : step === 'drv' ? '드라이브' : 'Claude';
+  if (st === 401 || st === 403 || /API key not valid|invalid x-api-key/i.test(m)) return `${who} API 키가 맞지 않습니다. 설정을 확인하세요.`;
+  if (st === 429) return `${who} 사용 한도를 넘었습니다. 잠시 뒤 "이어서 하기"를 누르세요.`;
+  if (st === 404) return `${who} 모델 이름을 찾을 수 없습니다. 설정의 모델을 확인하세요.`;
+  if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return '인터넷 연결이 끊겼습니다. "이어서 하기"를 누르면 끝난 단계는 건너뜁니다.';
+  return m.slice(0, 220);
+}
+
+/* ════════ 화면 ════════ */
+function showTab(t){
+  $$('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  ['rec','list','set'].forEach(x => $('#tab-' + x).classList.toggle('hide', x !== t));
+}
+function dl(name, blob){
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+}
+async function ensureOutputs(sess){
+  if (outputs[sess.id] || !sess.summary) return;
+  const s = cfg(), sm = sess.summary, base = `${stamp(new Date(sess.recordedAt || sess.createdAt))} ${safeName(sm.title || sess.title)}`;
+  const corrAll = (sess.corrected || []).join('\n'), rawAll = (sess.raw || []).map((t, i) => `=== ${i + 1}부 ===\n${t}`).join('\n\n');
+  outputs[sess.id] = {files:[
+    {name: `${base} 요약.hwpx`, blob: await buildHwpx(summaryBlocks(sm, sess, s.org), summaryText(sm))},
+    {name: `${base} 전사.hwpx`, blob: await buildHwpx(transcriptBlocks(corrAll, sm, sess, s.org), corrAll)},
+    {name: `${base} 받아쓰기 원문.txt`, blob: new Blob(['﻿' + rawAll], {type:'text/plain'})}]};
+}
+let renderSeq = 0;
+async function renderSessions(keepSteps){
+  const list = (await allSessions()).sort((a, b) => b.createdAt - a.createdAt);
+  const box = $('#sessions');
+  const stepsHtml = keepSteps && box.querySelector(`[data-sid="${keepSteps}"] .steps`) ? box.querySelector(`[data-sid="${keepSteps}"] .steps`).innerHTML : '';
+  if (!list.length){ box.innerHTML = '<div class="empty"><strong>아직 정리한 녹음이 없습니다</strong>올리기에서 녹음 파일을 골라 주세요.</div>'; return; }
+  const frag = document.createDocumentFragment(), my = ++renderSeq;
+  for (const s of list){
+    const d = new Date(s.createdAt), el = document.createElement('div');
+    el.className = 'sess'; el.dataset.sid = s.id;
+    const src = s.fileName || '';
+    const tag = s.status === 'done' ? '<span class="tag ok">완료</span>' : s.status === 'error' ? '<span class="tag">중단됨</span>' : s.status === 'processing' && busy ? '<span class="tag">처리 중</span>' : '';
+    el.innerHTML = `<b></b>${tag}<small></small>
+      <div class="row acts"></div><ul class="steps"></ul><div class="res"></div>`;
+    el.querySelector('b').textContent = s.title || (s.summary && s.summary.title) || (s.fileName || '').replace(/\.[^.]+$/, '') || '제목 없는 녹음';
+    el.querySelector('small').textContent = `${d.getMonth()+1}월 ${d.getDate()}일 ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}, ${fmtT(s.duration || 0)}${src ? ', ' + src : ''}`;
+    if (s.id === keepSteps) el.querySelector('.steps').innerHTML = stepsHtml;
+    const acts = el.querySelector('.acts');
+    const btn = (label, cls, fn) => { const b = document.createElement('button'); b.className = 'btn sm ' + (cls || ''); b.textContent = label; b.onclick = fn; acts.appendChild(b); return b; };
+    if (s.status === 'done') btn('다시 정리', '', () => { if (confirm('받아쓰기부터 다시 합니다. API 비용이 다시 듭니다. 계속할까요?')) runPipeline(s.id, true); });
+    else btn(s.raw && s.raw.length ? '이어서 하기' : '정리 시작', 'pri', () => runPipeline(s.id));
+    btn('mp3 받기', '', async () => { const n = (s.segDur || []).length; for (let i = 0; i < n; i++) dl(`${safeName(s.title || '녹음')}${n > 1 ? ' ' + (i+1) + '부' : ''}.mp3`, await segBlob(s.id, i)); });
+    btn('삭제', 'danger', async () => { if (confirm('이 앱에 보관된 사본과 정리 결과를 지웁니다. 원래 녹음 파일과 드라이브에 저장된 파일은 그대로 남습니다.')){ await deleteSession(s.id); delete outputs[s.id]; renderSessions(); } });
+    if (s.summary){
+      await ensureOutputs(s);
+      const res = el.querySelector('.res');
+      const row = document.createElement('div'); row.className = 'row'; row.style.marginTop = '12px';
+      outputs[s.id].files.filter(f => !f.audio).forEach(f => { const b = document.createElement('button'); b.className = 'btn sm'; b.textContent = '⬇ ' + f.name.replace(/^.*\s(요약\.hwpx|전사\.hwpx|받아쓰기 원문\.txt)$/, '$1'); b.onclick = () => dl(f.name, f.blob); row.appendChild(b); });
+      if (s.drive){ const a = document.createElement('a'); a.className = 'btn sm pri'; a.href = s.drive; a.target = '_blank'; a.rel = 'noopener'; a.textContent = '드라이브 폴더 열기'; row.appendChild(a); }
+      res.appendChild(row);
+      const pre = document.createElement('div'); pre.className = 'sum'; pre.textContent = summaryText(s.summary); res.appendChild(pre);
+    }
+    frag.appendChild(el);
+  }
+  if (my === renderSeq) box.replaceChildren(frag);
+}
+
+async function init(){
+  loadSettings();
+  $$('nav button').forEach(b => b.onclick = () => { showTab(b.dataset.tab); if (b.dataset.tab === 'list') renderSessions(); });
+  $('#file').onchange = () => {
+    const f = $('#file').files[0]; if (!f) return;
+    $('#stage').classList.add('has');
+    $('#fileName').textContent = f.name; $('#fileCap').textContent = (f.size / 1048576).toFixed(1) + 'MB, 다른 파일로 바꾸려면 위 단추를 누르세요';
+    $('#importBtn').classList.remove('hide');
+  };
+  $('#importBtn').onclick = () => { const f = $('#file').files[0]; if (!f) return alert('파일을 먼저 고르세요.'); importFile(f); };
+  $('#saveSet').onclick = () => { saveSettings(); $('#setMsg').textContent = '저장했습니다.'; setTimeout(() => $('#setMsg').textContent = '', 2500); };
+  $('#testGas').onclick = async () => {
+    const s = saveSettings(); $('#gasMsg').textContent = '확인 중…';
+    try { const j = await gas(s, {action:'ping'}); $('#gasMsg').textContent = '연결됨: ' + (j.folderName || s.folder); }
+    catch(e){ $('#gasMsg').textContent = '실패: ' + e.message; }
+  };
+  // 변환 도중 앱이 꺼진 것은 지우고, 정리 도중 꺼진 것은 이어서 할 수 있게 표시
+  for (const s of await allSessions()){
+    if (s.status === 'recording') await deleteSession(s.id);
+    else if (s.status === 'processing'){ s.status = 'error'; await putSession(s); }
+  }
+  renderSessions();
+  if (!cfg().gemKey || !cfg().clKey) $('#recHint').insertAdjacentHTML('afterend', '<div class="warn">처음이면 <b>설정</b>에서 API 키와 드라이브 주소를 먼저 넣어 주세요.</div>');
+}
+init();
+</script>
+</body>
+</html>
