@@ -208,8 +208,8 @@ nav button.on{background:var(--brand);color:var(--on-brand)}
     <div id="deviceOpts">
       <label class="f" for="sttModel">음성인식 모델</label>
       <select id="sttModel">
-        <option value="small">정확도 우선 (처음에 수백 MB 내려받음)</option>
-        <option value="base">속도 우선 (가볍지만 덜 정확)</option>
+        <option value="base">가벼운 모델 (휴대폰 권장)</option>
+        <option value="small">정확한 모델 (PC·고사양 기기용, 휴대폰에서는 멈출 수 있음)</option>
       </select>
       <p class="hint">처음 한 번은 와이파이에서 모델을 내려받습니다. 녹음은 휴대폰 밖으로 나가지 않고, 받아쓴 글만 Claude로 보냅니다.</p>
     </div>
@@ -262,7 +262,7 @@ const FLUSH_SEC = 15;                                // 이 간격으로 기기�
 /* ════════ 설정 ════════ */
 const SET_KEYS = ['gemKey','clKey','clModel','gasUrl','gasSecret','folder','lang','gemModel','org','sttMode','sttModel'];
 const SET_BOOL = ['saveAudio','diar'];
-const DEFAULTS = {clModel:'claude-sonnet-5-5', folder:'녹음정리', lang:'ko-KR', gemModel:'gemini-3.5-transcribe', sttMode:'device', sttModel:'small', diar:true, saveAudio:false};
+const DEFAULTS = {clModel:'claude-sonnet-5-5', folder:'녹음정리', lang:'ko-KR', gemModel:'gemini-3.5-transcribe', sttMode:'device', sttModel:(/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? 'base' : 'small'), diar:true, saveAudio:false};
 function cfg(){
   let s = {};
   try { s = JSON.parse(localStorage.getItem('rec.settings') || '{}'); } catch(e){}
@@ -523,11 +523,11 @@ const STT_MODELS = {small:'onnx-community/whisper-small', base:'onnx-community/w
 const STT_WORKER = `
 import { pipeline } from '${STT_LIB}';
 let asr = null, loaded = '';
-async function load(model, post){
+async function load(model, post, wasmOnly){
   const prog = p => { if (p && p.status === 'progress' && p.total) post({type:'dl', file:p.file, loaded:p.loaded, total:p.total}); };
   const make = (device, dtype) => pipeline('automatic-speech-recognition', model, {device, dtype, progress_callback: prog});
   let gpu = false;
-  try { gpu = !!(self.navigator && navigator.gpu && await navigator.gpu.requestAdapter()); } catch(e){}
+  if (!wasmOnly){ try { gpu = !!(self.navigator && navigator.gpu && await navigator.gpu.requestAdapter()); } catch(e){} }
   if (gpu){
     try { asr = await make('webgpu', {encoder_model:'fp32', decoder_model_merged:'q4'}); loaded = model; return 'webgpu'; }
     catch(e){ post({type:'note', text:'webgpu 실패: ' + (e && e.message || e)}); asr = null; }
@@ -537,11 +537,13 @@ async function load(model, post){
 self.onmessage = async e => {
   const m = e.data, post = o => self.postMessage(Object.assign({id:m.id}, o));
   try {
-    if (m.type === 'load'){ const dev = (asr && loaded === m.model) ? 'ready' : await load(m.model, post); post({type:'done', device:dev}); }
+    if (m.type === 'load'){ const dev = (asr && loaded === m.model) ? 'ready' : await load(m.model, post, m.wasm); post({type:'done', device:dev}); }
     else if (m.type === 'run'){ const opt = {task:'transcribe'}; if (m.language) opt.language = m.language; const out = await asr(m.audio, opt); post({type:'done', text:(out && out.text) || ''}); }
   } catch(err){ post({type:'error', message:String(err && err.message || err)}); }
 };`;
 let sttW = null, sttSeq = 0; const sttWait = {};
+const IS_PHONE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+function sttSafeLevel(){ try { return +(localStorage.getItem('stt.safe') || 0); } catch(e){ return 0; } }
 function sttCall(msg, transfer, onEvent){
   if (!sttW){
     sttW = new Worker(URL.createObjectURL(new Blob([STT_WORKER], {type:'text/javascript'})), {type:'module'});
@@ -561,9 +563,12 @@ async function decode16k(blob){
   return out;
 }
 async function transcribeLocal(blob, offsetSec, s, onMsg){
-  const model = STT_MODELS[s.sttModel] || STT_MODELS.small, files = {};
+  const lvl = sttSafeLevel();
+  const model = lvl >= 1 ? STT_MODELS.base : (STT_MODELS[s.sttModel] || STT_MODELS.base), files = {};
+  try { localStorage.setItem('stt.busy', '1'); } catch(e){}
+  try {
   onMsg('음성인식 준비 중');
-  await sttCall({type:'load', model}, null, d => {
+  await sttCall({type:'load', model, wasm: lvl >= 2}, null, d => {
     if (d.type !== 'dl') return;
     files[d.file] = [d.loaded, d.total];
     const v = Object.values(files), a = v.reduce((x, y) => x + y[0], 0), b = v.reduce((x, y) => x + y[1], 0);
@@ -593,6 +598,7 @@ async function transcribeLocal(blob, offsetSec, s, onMsg){
   }
   if (!lines.length) throw new Error('알아들을 수 있는 말소리를 찾지 못했습니다.');
   return lines.join('\n');
+  } finally { try { localStorage.removeItem('stt.busy'); } catch(e){} }
 }
 
 /* ════════ 맥락 보정·요약: Claude ════════ */
@@ -957,7 +963,7 @@ async function init(){
   $('#importBtn').onclick = () => { const f = $('#file').files[0]; if (!f) return alert('파일을 먼저 고르세요.'); importFile(f); };
   const syncStt = () => { const g = $('#sttMode').value === 'gemini'; $('#gemOpts').classList.toggle('hide', !g); $('#deviceOpts').classList.toggle('hide', g); };
   $('#sttMode').onchange = syncStt; syncStt();
-  $('#saveSet').onclick = () => { saveSettings(); $('#setMsg').textContent = '저장했습니다.'; setTimeout(() => $('#setMsg').textContent = '', 2500); };
+  $('#saveSet').onclick = () => { saveSettings(); try { localStorage.removeItem('stt.safe'); } catch(e){} $('#setMsg').textContent = '저장했습니다.'; setTimeout(() => $('#setMsg').textContent = '', 2500); };
   $('#testGas').onclick = async () => {
     const s = saveSettings(); $('#gasMsg').textContent = '확인 중…';
     try { const j = await gas(s, {action:'ping'}); $('#gasMsg').textContent = '연결됨: ' + (j.folderName || s.folder); }
@@ -968,6 +974,13 @@ async function init(){
     if (s.status === 'recording') await deleteSession(s.id);
     else if (s.status === 'processing'){ s.status = 'error'; await putSession(s); }
   }
+  try {
+    if (localStorage.getItem('stt.busy')){
+      localStorage.removeItem('stt.busy');
+      const lv = Math.min(2, sttSafeLevel() + 1); localStorage.setItem('stt.safe', String(lv));
+      $('#recHint').insertAdjacentHTML('afterend', '<div class="warn">지난번에 음성인식 도중 브라우저가 멈췄습니다. 더 가벼운 방식으로 바꿨으니 <b>정리 목록</b>에서 이어서 하기를 눌러 주세요.</div>');
+    }
+  } catch(e){}
   renderSessions();
   if (!cfg().clKey) $('#recHint').insertAdjacentHTML('afterend', '<div class="warn">처음이면 <b>설정</b>에서 Claude 키와 드라이브 주소를 먼저 넣어 주세요.</div>');
 }
