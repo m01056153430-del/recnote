@@ -135,22 +135,26 @@ nav button.on{background:var(--brand);color:var(--on-brand)}
 <div class="shell">
 <header>
   <h1>녹음정리</h1>
-  <p id="headNote">녹음 파일을 올리면 전사와 요약이<br>드라이브에 저장됩니다</p>
+  <p id="headNote">전사한 글을 올리면 보정과 요약이<br>드라이브에 저장됩니다</p>
 </header>
 <main>
 
 <!-- 새 정리 -->
 <section id="tab-rec">
   <div class="stage" id="stage">
-    <p class="status" id="recStatus" aria-live="polite">휴대폰으로 녹음한 파일을 올려 주세요</p>
-    <input type="file" id="file" class="vh" accept="audio/*,video/mp4,.mp3,.m4a,.wav,.aac,.ogg,.flac,.amr,.3gp,.mp4,.webm">
-    <label class="pickbtn" for="file" aria-label="녹음 파일 고르기"><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg></label>
-    <p class="fname" id="fileName">녹음 파일 고르기</p>
-    <p class="cap" id="fileCap">m4a, mp3, wav 등 (1시간 이내 권장)</p>
+    <p class="status" id="recStatus" aria-live="polite">휴대폰에서 전사한 글을 올려 주세요</p>
+    <input type="file" id="file" class="vh" accept=".txt,.md,.srt,.vtt,text/plain,audio/*,video/mp4,.mp3,.m4a,.wav,.aac,.ogg,.flac,.amr,.3gp,.mp4,.webm">
+    <label class="pickbtn" for="file" aria-label="전사 글 파일 고르기"><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg></label>
+    <p class="fname" id="fileName">전사 글 파일 고르기</p>
+    <p class="cap" id="fileCap">txt 파일, 또는 아래에 글 붙여넣기</p>
     <div class="bar hide" id="bar"><i id="prog"></i></div>
     <button class="btn hide" id="importBtn">정리 시작</button>
   </div>
   <div class="side">
+    <div class="card">
+      <label class="f" for="pasteText" style="margin-top:0">전사한 글 붙여넣기</label>
+      <textarea id="pasteText" placeholder="녹음 앱에서 텍스트로 변환한 내용을 복사해서 여기에 붙여넣으세요" style="min-height:120px"></textarea>
+    </div>
     <details class="card" id="ctxBox" open>
       <summary><span>회의 정보 적기<small>참석자와 용어를 적으면 이름과 낱말이 정확해집니다</small></span></summary>
       <label class="f" for="title">제목</label>
@@ -164,7 +168,7 @@ nav button.on{background:var(--brand);color:var(--on-brand)}
       <label class="f" for="hint">참석자, 자주 나오는 용어</label>
       <textarea id="hint" placeholder="예: 사회 김○○ 팀장, 발표 이○○ 박사. 용어: 체류형농업창업지원센터, 공익직불금"></textarea>
     </details>
-    <p class="hint" id="recHint">긴 녹음은 정리에 몇 분 걸립니다. 끝날 때까지 이 화면을 켜 두세요.</p>
+    <p class="hint" id="recHint">녹음 파일(m4a, mp3)을 직접 올릴 수도 있지만, 휴대폰에서는 느리고 멈출 수 있습니다. 정리가 끝날 때까지 이 화면을 켜 두세요.</p>
   </div>
 </section>
 
@@ -398,12 +402,38 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('beforeunload', e => { if (importing || busy){ e.preventDefault(); e.returnValue = ''; } });
 
 /* ════════ 녹음 파일 → 16kHz mp3, 25분 단위 분할 ════════ */
-const IDLE_MSG = '휴대폰으로 녹음한 파일을 올려 주세요';
+const IDLE_MSG = '휴대폰에서 전사한 글을 올려 주세요';
 function resetStage(){
   $('#file').value = ''; $('#stage').classList.remove('has');
-  $('#fileName').textContent = '녹음 파일 고르기'; $('#fileCap').textContent = 'm4a, mp3, wav 등 (1시간 이내 권장)';
+  $('#fileName').textContent = '전사 글 파일 고르기'; $('#fileCap').textContent = 'txt 파일, 또는 아래에 글 붙여넣기'; $('#pasteText').value = '';
   $('#bar').classList.add('hide'); $('#prog').style.width = '0'; $('#importBtn').classList.add('hide'); $('#importBtn').disabled = false;
 }
+const isTextFile = f => /\.(txt|md|srt|vtt)$/i.test(f.name) || /^text\//.test(f.type);
+function splitText(text, max){
+  const parts = []; let cur = '';
+  for (const line of text.replace(/\r\n?/g, '\n').split('\n')){
+    if (cur.length + line.length + 1 > max && cur){ parts.push(cur); cur = ''; }
+    if (line.length > max){ for (let i = 0; i < line.length; i += max) parts.push(line.slice(i, i + max)); continue; }
+    cur += (cur ? '\n' : '') + line;
+  }
+  if (cur.trim()) parts.push(cur);
+  return parts;
+}
+async function importText(text, fileName){
+  if (importing) return;
+  if (!cfg().clKey){ showTab('set'); return alert('설정에서 Claude 키를 먼저 넣어 주세요.'); }
+  text = String(text || '').replace(/^﻿/, '').trim();
+  if (text.length < 30) return alert('전사한 글이 너무 짧습니다.');
+  const sess = {id:'s'+Date.now(), createdAt:Date.now(), recordedAt:Date.now(), source:'text', stt:'text', fileName: fileName || '',
+    title:$('#title').value.trim(), kind:$('#kind').value, hint:$('#hint').value.trim(),
+    status:'recorded', duration:0, segDur:[], raw: splitText(text, 12000), chars: text.length};
+  await putSession(sess);
+  ['#title','#hint'].forEach(k => $(k).value = ''); $('#kind').value = '';
+  resetStage(); setStatus(IDLE_MSG);
+  await renderSessions(); showTab('list');
+  runPipeline(sess.id);
+}
+const durNote = sess => sess.duration ? ` (녹음 ${fmtT(sess.duration)})` : '';
 async function importFile(file){
   if (importing) return;
   if (typeof lamejs === 'undefined') return alert('변환 모듈을 불러오지 못했습니다. 인터넷 연결을 확인하고 새로 고침 하세요.');
@@ -635,8 +665,9 @@ const hintBlock = sess => [
   sess.title && `제목: ${sess.title}`,
   sess.kind && `상황(사용자 지정): ${sess.kind}`,
   sess.hint && `사용자 메모(참석자·용어): ${sess.hint}`,
-  `녹음일: ${dateOf(sess)}`, `녹음 길이: ${fmtT(sess.duration)}`,
+  `녹음일: ${dateOf(sess)}`, sess.duration ? `녹음 길이: ${fmtT(sess.duration)}` : '',
   sess.fileName && `파일 이름: ${sess.fileName}`,
+  sess.stt === 'text' && '받아쓰기 방식: 사용자가 휴대폰 녹음 앱 등에서 미리 전사해 올린 글. 부(部) 구분은 길이에 따라 기계적으로 나눈 것이고 화자 표시는 전체에서 같은 사람을 가리킴. 원문에 시각 표시가 있으면 그대로 쓰고, 없으면 시각을 지어내지 말고 "화자 이름: 발언 내용" 형식으로만 출력할 것. 원문에 화자 표시가 없으면 호칭·말투·질문과 답의 흐름으로 나누되 확실하지 않으면 "발언자"로 적을 것.',
   sess.stt === 'device' && '받아쓰기 방식: 기기 내 음성인식. 초벌에 화자 표시가 없고 약 30초 단위로 기계적으로 끊겨 있음. 오인식이 많을 수 있으니 문맥으로 신중히 판단할 것. 화자는 호칭·말투·질문과 답의 흐름으로 나누되, 누구인지 확실하지 않으면 "발언자"로 적고 지어내지 말 것.'
 ].filter(Boolean).join('\n');
 
@@ -717,13 +748,13 @@ async function buildHwpx(blocks, previewText){
   }
   return out.generateAsync({type:'blob', mimeType:'application/hwp+zip'});
 }
-const foot = sess => `※ 이 문서는 녹음을 AI(받아쓰기: ${sess.stt === 'gemini' ? 'Gemini' : '기기 내 음성인식'}, 맥락 보정·요약: Claude)로 자동 정리한 것으로, 중요한 내용은 녹음과 대조하여 확인해야 함.`;
+const foot = sess => `※ 이 문서는 녹음을 AI(받아쓰기: ${sess.stt === 'gemini' ? 'Gemini' : sess.stt === 'text' ? '휴대폰 녹음 앱' : '기기 내 음성인식'}, 맥락 보정·요약: Claude)로 자동 정리한 것으로, 중요한 내용은 녹음과 대조하여 확인해야 함.`;
 function summaryBlocks(sm, sess, org){
   const B = [{s:'title', t: sm.title || sess.title || '요약'}];
   B.push({s:'meta', t: [org, '작성일 ' + today()].filter(Boolean).join(' · ')});
   B.push({s:'h1', t:'□ 개요'});
   B.push({s:'bullet', t:'○ 일시: ' + (sm.datetime || dateOf(sess))});
-  B.push({s:'bullet', t:'○ 구분: ' + (sm.type || sess.kind || '기타') + ` (녹음 ${fmtT(sess.duration)})`});
+  B.push({s:'bullet', t:'○ 구분: ' + (sm.type || sess.kind || '기타') + durNote(sess)});
   if ((sm.participants || []).length) B.push({s:'bullet', t:'○ 참석(발언)자: ' + sm.participants.join(', ')});
   if (sm.one_line) B.push({s:'bullet', t:'○ 요지: ' + sm.one_line});
   const list = (title, arr, f) => { if (arr && arr.length){ B.push({s:'h1', t:'□ ' + title}); arr.forEach(x => f(x)); } };
@@ -750,14 +781,16 @@ function transcriptBlocks(text, sm, sess, org){
   B.push({s:'meta', t: [org, '작성일 ' + today()].filter(Boolean).join(' · ')});
   B.push({s:'h1', t:'□ 개요'});
   B.push({s:'bullet', t:'○ 일시: ' + (sm.datetime || dateOf(sess))});
-  B.push({s:'bullet', t:'○ 구분: ' + (sm.type || '기타') + ` (녹음 ${fmtT(sess.duration)})`});
+  B.push({s:'bullet', t:'○ 구분: ' + (sm.type || '기타') + durNote(sess)});
   if ((sm.participants || []).length) B.push({s:'bullet', t:'○ 참석(발언)자: ' + sm.participants.join(', ')});
   B.push({s:'bullet', t:'○ 표기: [?]는 불확실한 낱말, [불명확]은 알아듣기 어려운 구간'});
   B.push({s:'h1', t:'□ 전사 내용'});
   text.split(/\n+/).forEach(line => {
     line = line.trim(); if (!line) return;
     const m = line.match(/^(\[\d{1,2}:\d{2}(?::\d{2})?\])\s*([^:：]{1,40})[:：]\s*(.*)$/);
+    const m2 = !m && line.match(/^([^:：\[\]]{1,20})[:：]\s+(.+)$/);
     if (m) B.push({s:'body', runs:[{s:'meta', t:m[1] + ' '}, {s:'spk', t:m[2].trim() + ': '}, {t:m[3]}]});
+    else if (m2) B.push({s:'body', runs:[{s:'spk', t:m2[1].trim() + ': '}, {t:m2[2]}]});
     else B.push({s:'body', t: line});
   });
   B.push({s:'body', t:''}); B.push({s:'meta', t: foot(sess)});
@@ -790,11 +823,12 @@ async function runPipeline(sid, fresh){
   const s = cfg();
   if (!s.clKey){ showTab('set'); return alert('설정에서 Claude 키를 먼저 넣어 주세요.'); }
   const useGem = s.sttMode === 'gemini';
-  if (useGem && !s.gemKey){ showTab('set'); return alert('Gemini로 받아쓰려면 설정에 Gemini 키를 넣어 주세요.'); }
+  if (useGem && !s.gemKey && ((await getSession(sid)) || {}).source !== 'text'){ showTab('set'); return alert('Gemini로 받아쓰려면 설정에 Gemini 키를 넣어 주세요.'); }
   busy = true; wake(true);
   let sess = await getSession(sid);
-  if (fresh){ delete sess.raw; delete sess.analysis; delete sess.corrected; delete sess.summary; delete sess.drive; }
-  const n = sess.segDur.length;
+  if (fresh){ if (sess.source !== 'text') delete sess.raw; delete sess.analysis; delete sess.corrected; delete sess.summary; delete sess.drive; }
+  const isText = sess.source === 'text';
+  const n = isText ? sess.raw.length : sess.segDur.length;
   const steps = [['stt','받아쓰기'], ['ctx','맥락 분석'], ['fix','전사 보정'], ['sum','요약'], ['doc','한글파일 만들기'], ['drv','구글 드라이브 저장']];
   const box = document.querySelector(`[data-sid="${sid}"] .steps`);
   const mark = (k, st, extra) => { if (!box) return; let li = box.querySelector(`[data-k="${k}"]`); if (!li){ li = document.createElement('li'); li.dataset.k = k; box.appendChild(li); } li.className = st; li.textContent = ({doing:'▶ ', done:'✓ ', fail:'✕ ', '':'· '})[st] + steps.find(x => x[0] === k)[1] + (extra ? ' ' + extra : ''); };
@@ -816,7 +850,7 @@ async function runPipeline(sid, fresh){
       }
       off += sess.segDur[i];
     }
-    mark('stt', 'done');
+    mark('stt', 'done', isText ? `· 올린 글 사용 (${(sess.chars || 0).toLocaleString()}자)` : '');
     const rawAll = sess.raw.map((t, i) => `=== ${i + 1}부 ===\n${t}`).join('\n\n');
     /* 2) 맥락 분석 */
     cur = 'ctx';
@@ -867,7 +901,7 @@ async function runPipeline(sid, fresh){
     /* 6) 드라이브 */
     cur = 'drv';
     if (s.gasUrl){
-      if (s.saveAudio) for (let i = 0; i < n; i++) files.push({name: `${base} 녹음${n > 1 ? ' ' + (i + 1) + '부' : ''}.mp3`, blob: await segBlob(sid, i), mime:'audio/mpeg', audio:true});
+      if (s.saveAudio && !isText) for (let i = 0; i < n; i++) files.push({name: `${base} 녹음${n > 1 ? ' ' + (i + 1) + '부' : ''}.mp3`, blob: await segBlob(sid, i), mime:'audio/mpeg', audio:true});
       let folderUrl = '', folderId = '';
       for (let i = 0; i < files.length; i++){
         mark('drv', 'doing', `(${i + 1}/${files.length})`);
@@ -924,18 +958,18 @@ async function renderSessions(keepSteps){
   for (const s of list){
     const d = new Date(s.createdAt), el = document.createElement('div');
     el.className = 'sess'; el.dataset.sid = s.id;
-    const src = s.fileName || '';
+    const src = s.fileName || (s.source === 'text' ? '붙여넣은 글' : '');
     const tag = s.status === 'done' ? '<span class="tag ok">완료</span>' : s.status === 'error' ? '<span class="tag">중단됨</span>' : s.status === 'processing' && busy ? '<span class="tag">처리 중</span>' : '';
     el.innerHTML = `<b></b>${tag}<small></small>
       <div class="row acts"></div><ul class="steps"></ul><div class="res"></div>`;
     el.querySelector('b').textContent = s.title || (s.summary && s.summary.title) || (s.fileName || '').replace(/\.[^.]+$/, '') || '제목 없는 녹음';
-    el.querySelector('small').textContent = `${d.getMonth()+1}월 ${d.getDate()}일 ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}, ${fmtT(s.duration || 0)}${src ? ', ' + src : ''}`;
+    el.querySelector('small').textContent = `${d.getMonth()+1}월 ${d.getDate()}일 ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}${s.duration ? ', ' + fmtT(s.duration) : ''}${src ? ', ' + src : ''}`;
     if (s.id === keepSteps) el.querySelector('.steps').innerHTML = stepsHtml;
     const acts = el.querySelector('.acts');
     const btn = (label, cls, fn) => { const b = document.createElement('button'); b.className = 'btn sm ' + (cls || ''); b.textContent = label; b.onclick = fn; acts.appendChild(b); return b; };
     if (s.status === 'done') btn('다시 정리', '', () => { if (confirm('받아쓰기부터 다시 합니다. API 비용이 다시 듭니다. 계속할까요?')) runPipeline(s.id, true); });
     else btn((s.raw && s.raw.length) || s.status === 'error' ? '이어서 하기' : '정리 시작', 'pri', () => runPipeline(s.id));
-    btn('mp3 받기', '', async () => { const n = (s.segDur || []).length; for (let i = 0; i < n; i++) dl(`${safeName(s.title || '녹음')}${n > 1 ? ' ' + (i+1) + '부' : ''}.mp3`, await segBlob(s.id, i)); });
+    if (s.source !== 'text') btn('mp3 받기', '', async () => { const n = (s.segDur || []).length; for (let i = 0; i < n; i++) dl(`${safeName(s.title || '녹음')}${n > 1 ? ' ' + (i+1) + '부' : ''}.mp3`, await segBlob(s.id, i)); });
     btn('삭제', 'danger', async () => { if (confirm('이 앱에 보관된 사본과 정리 결과를 지웁니다. 원래 녹음 파일과 드라이브에 저장된 파일은 그대로 남습니다.')){ await deleteSession(s.id); delete outputs[s.id]; renderSessions(); } });
     if (s.summary){
       await ensureOutputs(s);
@@ -956,11 +990,25 @@ async function init(){
   $$('nav button').forEach(b => b.onclick = () => { showTab(b.dataset.tab); if (b.dataset.tab === 'list') renderSessions(); });
   $('#file').onchange = () => {
     const f = $('#file').files[0]; if (!f) return;
-    $('#stage').classList.add('has');
-    $('#fileName').textContent = f.name; $('#fileCap').textContent = (f.size / 1048576).toFixed(1) + 'MB, 다른 파일로 바꾸려면 위 단추를 누르세요';
+    $('#stage').classList.add('has'); $('#pasteText').value = '';
+    $('#fileName').textContent = f.name;
+    $('#fileCap').textContent = isTextFile(f) ? '전사 글 파일' : (f.size / 1048576).toFixed(1) + 'MB 녹음 파일, 이 휴대폰에서 받아씁니다';
     $('#importBtn').classList.remove('hide');
   };
-  $('#importBtn').onclick = () => { const f = $('#file').files[0]; if (!f) return alert('파일을 먼저 고르세요.'); importFile(f); };
+  $('#pasteText').oninput = () => {
+    const n = $('#pasteText').value.trim().length;
+    if ($('#file').files[0] && n) $('#file').value = '';
+    if ($('#file').files[0]) return;
+    $('#stage').classList.toggle('has', n >= 30); $('#importBtn').classList.toggle('hide', n < 30);
+    $('#fileName').textContent = n ? `붙여넣은 글 ${n.toLocaleString()}자` : '전사 글 파일 고르기';
+    $('#fileCap').textContent = n ? (n < 30 ? '글이 너무 짧습니다' : '정리 시작을 누르세요') : 'txt 파일, 또는 아래에 글 붙여넣기';
+  };
+  $('#importBtn').onclick = async () => {
+    const f = $('#file').files[0], t = $('#pasteText').value.trim();
+    if (f) return isTextFile(f) ? importText(await f.text(), f.name) : importFile(f);
+    if (t) return importText(t, '');
+    alert('전사한 글 파일을 고르거나 글을 붙여넣어 주세요.');
+  };
   const syncStt = () => { const g = $('#sttMode').value === 'gemini'; $('#gemOpts').classList.toggle('hide', !g); $('#deviceOpts').classList.toggle('hide', g); };
   $('#sttMode').onchange = syncStt; syncStt();
   $('#saveSet').onclick = () => { saveSettings(); try { localStorage.removeItem('stt.safe'); } catch(e){} $('#setMsg').textContent = '저장했습니다.'; setTimeout(() => $('#setMsg').textContent = '', 2500); };
