@@ -135,22 +135,26 @@ nav button.on{background:var(--brand);color:var(--on-brand)}
 <div class="shell">
 <header>
   <h1>녹음정리</h1>
-  <p id="headNote">녹음 파일을 올리면 전사와 요약이<br>드라이브에 저장됩니다</p>
+  <p id="headNote">전사한 글을 올리면 보정과 요약이<br>드라이브에 저장됩니다</p>
 </header>
 <main>
 
 <!-- 새 정리 -->
 <section id="tab-rec">
   <div class="stage" id="stage">
-    <p class="status" id="recStatus" aria-live="polite">휴대폰으로 녹음한 파일을 올려 주세요</p>
+    <p class="status" id="recStatus" aria-live="polite">휴대폰에서 전사한 글을 올려 주세요</p>
     <input type="file" id="file" class="vh" accept=".txt,.md,.srt,.vtt,text/plain,audio/*,video/mp4,.mp3,.m4a,.wav,.aac,.ogg,.flac,.amr,.3gp,.mp4,.webm">
-    <label class="pickbtn" for="file" aria-label="녹음 파일 고르기"><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg></label>
-    <p class="fname" id="fileName">녹음 파일 고르기</p>
-    <p class="cap" id="fileCap">m4a, mp3, wav 등 (1시간 이내 권장)</p>
+    <label class="pickbtn" for="file" aria-label="전사 글 파일 고르기"><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg></label>
+    <p class="fname" id="fileName">전사 글 파일 고르기</p>
+    <p class="cap" id="fileCap">txt 파일, 또는 아래에 글 붙여넣기</p>
     <div class="bar hide" id="bar"><i id="prog"></i></div>
     <button class="btn hide" id="importBtn">정리 시작</button>
   </div>
   <div class="side">
+    <div class="card">
+      <label class="f" for="pasteText" style="margin-top:0">전사한 글 붙여넣기</label>
+      <textarea id="pasteText" placeholder="녹음 앱에서 텍스트로 변환한 내용을 복사해서 여기에 붙여넣으세요" style="min-height:120px"></textarea>
+    </div>
     <details class="card" id="ctxBox" open>
       <summary><span>회의 정보 적기<small>참석자와 용어를 적으면 이름과 낱말이 정확해집니다</small></span></summary>
       <label class="f" for="title">제목</label>
@@ -164,11 +168,7 @@ nav button.on{background:var(--brand);color:var(--on-brand)}
       <label class="f" for="hint">참석자, 자주 나오는 용어</label>
       <textarea id="hint" placeholder="예: 사회 김○○ 팀장, 발표 이○○ 박사. 용어: 체류형농업창업지원센터, 공익직불금"></textarea>
     </details>
-    <details class="card">
-      <summary><span>이미 전사한 글이 있으면<small>녹음 대신 글을 붙여넣어 정리할 수 있습니다</small></span></summary>
-      <textarea id="pasteText" placeholder="전사한 글을 여기에 붙여넣으세요" style="min-height:120px;margin-top:12px"></textarea>
-    </details>
-    <p class="hint" id="recHint">긴 녹음은 정리에 몇 분 걸립니다. 끝날 때까지 이 화면을 켜 두세요.</p>
+    <p class="hint" id="recHint">녹음 파일(m4a, mp3)을 직접 올릴 수도 있지만, 휴대폰에서는 느리고 멈출 수 있습니다. 정리가 끝날 때까지 이 화면을 켜 두세요.</p>
   </div>
 </section>
 
@@ -206,10 +206,10 @@ nav button.on{background:var(--brand);color:var(--on-brand)}
     <h2>받아쓰기</h2>
     <label class="f" for="sttMode">받아쓰는 곳</label>
     <select id="sttMode">
-      <option value="gemini">Gemini (권장: 정확하고 말한 사람 구분, 키 필요)</option>
-      <option value="device">이 휴대폰 안에서 (키 필요 없음, 느리고 멈출 수 있음)</option>
+      <option value="device">이 휴대폰 안에서 (키 필요 없음, 무료)</option>
+      <option value="gemini">Gemini (키 필요, 더 정확하고 말한 사람 구분)</option>
     </select>
-    <div id="deviceOpts" class="hide">
+    <div id="deviceOpts">
       <label class="f" for="sttModel">음성인식 모델</label>
       <select id="sttModel">
         <option value="base">가벼운 모델 (휴대폰 권장)</option>
@@ -217,7 +217,7 @@ nav button.on{background:var(--brand);color:var(--on-brand)}
       </select>
       <p class="hint">처음 한 번은 와이파이에서 모델을 내려받습니다. 녹음은 휴대폰 밖으로 나가지 않고, 받아쓴 글만 Claude로 보냅니다.</p>
     </div>
-    <div id="gemOpts">
+    <div id="gemOpts" class="hide">
       <label class="f" for="gemKey">Gemini 키</label>
       <input type="password" id="gemKey" autocomplete="off">
       <label class="opt" style="margin-top:10px"><span>말한 사람 구분하기<small>최대 8명, 3명부터는 정확도가 떨어짐</small></span><input type="checkbox" id="diar" checked></label>
@@ -266,11 +266,10 @@ const FLUSH_SEC = 15;                                // 이 간격으로 기기�
 /* ════════ 설정 ════════ */
 const SET_KEYS = ['gemKey','clKey','clModel','gasUrl','gasSecret','folder','lang','gemModel','org','sttMode','sttModel'];
 const SET_BOOL = ['saveAudio','diar'];
-const DEFAULTS = {clModel:'claude-sonnet-5-5', folder:'녹음정리', lang:'ko-KR', gemModel:'gemini-3.5-transcribe', sttMode:'gemini', sttModel:(/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? 'base' : 'small'), diar:true, saveAudio:false};
+const DEFAULTS = {clModel:'claude-sonnet-5-5', folder:'녹음정리', lang:'ko-KR', gemModel:'gemini-3.5-transcribe', sttMode:'device', sttModel:(/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? 'base' : 'small'), diar:true, saveAudio:false};
 function cfg(){
   let s = {};
   try { s = JSON.parse(localStorage.getItem('rec.settings') || '{}'); } catch(e){}
-  if (!s.m7) s.sttMode = 'gemini';
   return Object.assign({}, DEFAULTS, s);
 }
 function loadSettings(){
@@ -282,7 +281,6 @@ function saveSettings(){
   const s = {};
   SET_KEYS.forEach(k => s[k] = $('#'+k).value.trim());
   SET_BOOL.forEach(k => s[k] = $('#'+k).checked);
-  s.m7 = 1;
   Object.keys(DEFAULTS).forEach(k => { if (s[k] === '') s[k] = DEFAULTS[k]; });
   try { localStorage.setItem('rec.settings', JSON.stringify(s)); } catch(e){}
   return s;
@@ -404,10 +402,10 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('beforeunload', e => { if (importing || busy){ e.preventDefault(); e.returnValue = ''; } });
 
 /* ════════ 녹음 파일 → 16kHz mp3, 25분 단위 분할 ════════ */
-const IDLE_MSG = '휴대폰으로 녹음한 파일을 올려 주세요';
+const IDLE_MSG = '휴대폰에서 전사한 글을 올려 주세요';
 function resetStage(){
   $('#file').value = ''; $('#stage').classList.remove('has');
-  $('#fileName').textContent = '녹음 파일 고르기'; $('#fileCap').textContent = 'm4a, mp3, wav 등 (1시간 이내 권장)'; $('#pasteText').value = '';
+  $('#fileName').textContent = '전사 글 파일 고르기'; $('#fileCap').textContent = 'txt 파일, 또는 아래에 글 붙여넣기'; $('#pasteText').value = '';
   $('#bar').classList.add('hide'); $('#prog').style.width = '0'; $('#importBtn').classList.add('hide'); $('#importBtn').disabled = false;
 }
 const isTextFile = f => /\.(txt|md|srt|vtt)$/i.test(f.name) || /^text\//.test(f.type);
@@ -441,7 +439,6 @@ async function importFile(file){
   if (typeof lamejs === 'undefined') return alert('변환 모듈을 불러오지 못했습니다. 인터넷 연결을 확인하고 새로 고침 하세요.');
   const s0 = cfg();
   if (!s0.clKey){ showTab('set'); return alert('설정에서 Claude 키를 먼저 넣어 주세요.'); }
-  if (s0.sttMode === 'gemini' && !s0.gemKey){ showTab('set'); return alert('설정에서 Gemini 키를 먼저 넣어 주세요.'); }
   importing = true; wake(true);
   $('#importBtn').disabled = true; $('#bar').classList.remove('hide');
   setStatus('파일 읽는 중… 긴 녹음은 1~2분 걸립니다');
@@ -995,7 +992,7 @@ async function init(){
     const f = $('#file').files[0]; if (!f) return;
     $('#stage').classList.add('has'); $('#pasteText').value = '';
     $('#fileName').textContent = f.name;
-    $('#fileCap').textContent = isTextFile(f) ? '전사 글 파일' : (f.size / 1048576).toFixed(1) + 'MB 녹음 파일';
+    $('#fileCap').textContent = isTextFile(f) ? '전사 글 파일' : (f.size / 1048576).toFixed(1) + 'MB 녹음 파일, 이 휴대폰에서 받아씁니다';
     $('#importBtn').classList.remove('hide');
   };
   $('#pasteText').oninput = () => {
@@ -1003,8 +1000,8 @@ async function init(){
     if ($('#file').files[0] && n) $('#file').value = '';
     if ($('#file').files[0]) return;
     $('#stage').classList.toggle('has', n >= 30); $('#importBtn').classList.toggle('hide', n < 30);
-    $('#fileName').textContent = n ? `붙여넣은 글 ${n.toLocaleString()}자` : '녹음 파일 고르기';
-    $('#fileCap').textContent = n ? (n < 30 ? '글이 너무 짧습니다' : '정리 시작을 누르세요') : 'm4a, mp3, wav 등 (1시간 이내 권장)';
+    $('#fileName').textContent = n ? `붙여넣은 글 ${n.toLocaleString()}자` : '전사 글 파일 고르기';
+    $('#fileCap').textContent = n ? (n < 30 ? '글이 너무 짧습니다' : '정리 시작을 누르세요') : 'txt 파일, 또는 아래에 글 붙여넣기';
   };
   $('#importBtn').onclick = async () => {
     const f = $('#file').files[0], t = $('#pasteText').value.trim();
@@ -1033,7 +1030,7 @@ async function init(){
     }
   } catch(e){}
   renderSessions();
-  if (!cfg().clKey) $('#recHint').insertAdjacentHTML('afterend', '<div class="warn">처음이면 <b>설정</b>에서 API 키와 드라이브 주소를 먼저 넣어 주세요.</div>');
+  if (!cfg().clKey) $('#recHint').insertAdjacentHTML('afterend', '<div class="warn">처음이면 <b>설정</b>에서 Claude 키와 드라이브 주소를 먼저 넣어 주세요.</div>');
 }
 init();
 </script>
